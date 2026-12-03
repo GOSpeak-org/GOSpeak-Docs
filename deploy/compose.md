@@ -219,16 +219,16 @@ docker compose -f deploy/docker-compose.standard.yml restart gospeak
 
 ## 镜像来源
 
-两个 compose 默认使用官方发布镜像 `ghcr.io/gospeak-org/gospeak-server:latest`；如需本地构建可在 `.env` 中改用相应配置（下面示例为官方镜像的其他版本 tag）：
+两个 compose 默认使用官方发布镜像 `ghcr.io/gospeak-org/gospeak:latest`；如需本地构建可在 `.env` 中改用相应配置（下面示例为官方镜像的其他版本 tag）：
 
 ```ini
-GOSPEAK_IMAGE=ghcr.io/gospeak-org/gospeak-server:1
+GOSPEAK_IMAGE=ghcr.io/gospeak-org/gospeak:1
 GOSPEAK_PULL_POLICY=always
 ```
 
 `always` 是默认值，表示每次 `up -d` 都拉取最新镜像，避免停留在旧版本；`missing` 表示本地不存在镜像时才拉取。
 
-**关于 `latest`**：默认的 `ghcr.io/gospeak-org/gospeak-server:latest` 跟随最近一次发布，
+**关于 `latest`**：默认的 `ghcr.io/gospeak-org/gospeak:latest` 跟随最近一次发布，
 **包括 `-rc` 预发布**。预发布一经发布就会顶掉 `latest`，因此它不适合作长期默认；
 想要稳定版请把 `GOSPEAK_IMAGE` 固定成版本线（`:1`、`:1.1`）或精确版本（`:1.1.0`）。
 
