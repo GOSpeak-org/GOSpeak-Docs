@@ -272,7 +272,7 @@ docker run -d \
   --env-file .env \
   -v gospeak-db:/app/db \
   -v gospeak-uploads:/app/uploads \
-  ghcr.io/gospeak-org/gospeak-server:1
+  ghcr.io/gospeak-org/gospeak:1
 ```
 
 此方式容器内**不含 LiveKit**，`LIVEKIT_HOST` 须指向一个外部可用的 LiveKit 实例。

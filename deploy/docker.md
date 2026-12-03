@@ -13,7 +13,7 @@
 官方镜像托管在 GitHub 容器镜像仓库：
 
 ```bash
-docker pull ghcr.io/gospeak-org/gospeak-server:1
+docker pull ghcr.io/gospeak-org/gospeak:1
 ```
 
 标签有以下几种写法：
@@ -43,7 +43,7 @@ docker run -d \
   --env-file deploy/.env \
   -v gospeak-db:/app/db \
   -v gospeak-uploads:/app/uploads \
-  ghcr.io/gospeak-org/gospeak-server:1
+  ghcr.io/gospeak-org/gospeak:1
 ```
 
 启动后访问 `http://服务器IP:8998` 即为应用界面。
@@ -75,7 +75,7 @@ docker run -d \
   -e LIVEKIT_SECRET=你的secret \
   -v gospeak-db:/app/db \
   -v gospeak-uploads:/app/uploads \
-  ghcr.io/gospeak-org/gospeak-server:1
+  ghcr.io/gospeak-org/gospeak:1
 ```
 
 ## 语音服务配置
@@ -109,7 +109,7 @@ docker run -d \
   --env-file deploy/.env \
   -v gospeak-db:/app/db \
   -v gospeak-uploads:/app/uploads \
-  ghcr.io/gospeak-org/gospeak-server:1
+  ghcr.io/gospeak-org/gospeak:1
 ```
 
 在同一网络内，应用的 `LIVEKIT_HOST` 填写 `ws://livekit:7880`（使用服务名，而非 `localhost`——容器内的 localhost 指容器自身）。
@@ -151,7 +151,7 @@ docker start gospeak
 docker exec -it gospeak sh
 
 # 升级（数据卷保留不变）
-docker pull ghcr.io/gospeak-org/gospeak-server:1
+docker pull ghcr.io/gospeak-org/gospeak:1
 docker rm -f gospeak
 # 重新执行上述 docker run
 ```
