@@ -10,7 +10,7 @@ ws(s)://你的域名/ws
 
 握手鉴权由 HttpOnly access cookie 自动携带；子协议只传协议名 `gospeak`，不携带 token。
 
-事件协议的单一事实源在后端 `internal/protocol`（Catalog 声明事件名 / 方向 / ACK / payload 类型），由生成器产出前端 `src/protocol/generated/`；payload 字段一律 snake_case。
+事件协议的单一事实源在后端 `internal/protocol`（Catalog 声明事件名 / 方向 / ACK / payload 类型），由生成器产出前端 `client/packages/protocol/src/generated/`（`@gospeak/protocol`，golden 在 `internal/genprotocol/testdata/golden`）；payload 字段一律 snake_case。
 
 ## 事件表
 
