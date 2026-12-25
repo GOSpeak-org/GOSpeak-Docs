@@ -1,4 +1,4 @@
-# 域、频道与邀请
+# 域、房间与邀请
 
 ## 域的概念
 
@@ -6,111 +6,156 @@
 
 每个域里包含：
 
-- 若干**语音频道**——进入后即为语音房间
-- 若干**文字频道**——发送消息的场所
+- 若干**语音房**——进入后即为语音/音视频房间
+- 若干**文字房**——发送文字消息、回复与表情回应的场所
 - 一套**成员和角色**——归属于该域自身，与其他域无关
+- 可选的**房间布局**——由管理员配置分组与排序
+- 可选的**入域审核**与**邀请码**
 
-一个人可以加入多个域，在每个域中的身份相互独立。在自建域中可以是管理员，在其他人的域中则可能是普通成员。
+一个人可以加入多个域，在每个域中的身份相互独立：在自建域中可以是 owner，在其他域中可能是普通成员或管理员。加入的域会出现在最左图标栏中，可拖拽排序或归入个人域分组。
 
 ## 建域
 
-登录后，从左侧栏进入「域」页面，通过右上角入口新建。
+登录后在「发现」页右上角（或「管理 → 域」页右上角）点击**新建域**：
 
-创建者自动成为该域的 `owner`，拥有域内最高权限。
+- 创建者自动成为该域的 `owner`，拥有域内最高权限
+- 新建时可设置域名称、简介、图标与是否公开（公开展示在发现页）
+- 接口层对建域限流 **10 次/分钟**
 
-> 建域需要 `domain:create` 权限，普通用户默认持有该权限。
+> 建域需要平台权限 `domain:create`，**普通用户默认不持有该权限**（默认只包含房间、消息、公告读取相关权限）。需要使用由管理员在「角色权限」中授予，或直接由管理员/域主创建。
 
-## 频道
+## 发现与加入
 
-### 建频道
+「发现」页提供：
 
-进入域之后，在频道列表区域新建。频道分两类：
+- **搜索公开域**：调用 `/domain/list-public`，只返回公开域
+- **邀请码加入**：输入邀请码或打开邀请链接 `https://你的域名/invite/d/<邀请码>`
+- **我的域**：当前用户已加入的域
+- **分享链接**：按域创建、复制、停用邀请码，并查看使用记录
+- **我的申请**：查看自己提交的入域申请，可撤回待审核申请
 
-| 类型 | 用途 |
+### 邀请码与入域审核
+
+邀请码由拥有 `domain:invite:manage` 权限的域管理员在域内创建：
+
+1. 未注册用户打开邀请链接，先通过邀请码完成注册（公开注册接口限流 20 次/小时）
+2. 已登录用户凭邀请码直接提交加入
+3. 域开启「入域审核」时，提交会进入待审核队列，由拥有 `domain:member:review` 权限的管理员审批通过或拒绝
+4. 未开启审核时直接成为域成员
+
+邀请码可以停用——停用后邀请码立即失效，适用链接外泄场景。邀请码使用记录与入域审核配置都在域管理端维护。
+
+## 房间（频道）
+
+### 新建房间
+
+进入域后，在房间列表右上角点击「新建房间」（或在「管理 → 域 → 域详情」中新建）。表单字段：
+
+| 字段 | 说明 |
 |------|------|
-| 语音频道 | 进入后即可发言，带有成员方块和发言检测 |
-| 文字频道 | 发送消息、发表情、回复 |
+| 房间类型 | `语音房` 或 `文字房` |
+| 房间名称 | 必填 |
+| 房间密码 | 选填；留空为公开房间，进入需输入密码 |
+| 人数上限 | 仅语音房可设置；文字房不限制人数 |
+| 仅语音模式 | 语音房可关闭，关闭后允许音视频 |
+| 允许旁听 | 开启后未上麦成员可旁听；关闭后仅成员加入 |
+| 创建后进入域页 | 控制创建后的跳转行为 |
+| 房间说明 | 选填；编辑房间时可修改，密码不在编辑页修改 |
 
-### 频道的限制
+### 房间布局
 
-建频道时可以设置：
+管理员可以在「管理 → 域 → 域详情」的房间布局面板（界面标题「分组与排序」）中配置该域所有成员看到的房间分组与顺序：
 
-- **密码**：进入频道需要输入密码
-- **人数上限**：达到上限后无法加入
-- **仅音频**：关闭视频（默认即只开音频）
+- 新建 / 重命名 / 删除房间分组
+- 拖拽调整分组顺序
+- 将房间拖入分组、在分组内排序或移回未分组
+- 保存后对所有成员生效（接口 `/domain/room-layout/get` 与 `/domain/room-layout/save`）
 
-### 频道和房间的关系
+> 不要与**个人域分组**混淆：最左图标栏里的「域分组」保存在当前用户自己的布局里（`/domain/layout/get|save`），只影响本人侧栏，别人看不到。
 
-界面上呈现的是「频道」，底层对应 LiveKit 的「房间」。一个语音频道在同一时间对应一个房间，所有成员加入后处于同一个房间。
+需要权限 `domain:room-layout:manage`（域内角色或平台权限均认可）。
 
-## 邀请与加入
+### 房间和 LiveKit 的关系
 
-域里有「分享链接」入口，用于生成邀请链接：
-
-```
-https://你的域名/invite/d/<邀请码>
-```
-
-域可以开启「入域审核」。开启后：
-
-1. 未注册用户打开链接，先通过邀请码完成注册
-2. 注册后提交加入申请，由域管理员审批
-3. 审批通过后成为域成员；审核配置可在域管理端调整
-
-未开启审核时，受邀用户完成注册后直接加入。邀请码可以停用或重置——失效后旧链接立即不可用，适用于链接外泄的场景。
-
-生成邀请链接需要 `domain:invite` 权限，管理邀请码需要 `domain:invite:manage` 权限，审批加入申请需要 `domain:member:review` 权限。
+界面上呈现的是「房间」，底层对应 LiveKit 的 Room。一个语音房在同一时间对应一个 LiveKit 房间，所有成员加入后处于同一个房间；文字房不使用 LiveKit，只走消息与 WebSocket。
 
 ## 成员管理
 
 ### 域角色
 
-每个域内部维护一套独立角色：
+每个域内部维护独立的角色体系：
 
 | 角色 | 说明 |
 |------|------|
-| `owner` | 建域的人。拥有最高权限，且无法把自己移出域 |
-| `admin` | 域管理员，负责管理频道和成员 |
+| `owner` | 建域的人。拥有最高权限，无法被移出域，可删除域 |
+| `admin` | 域管理员，默认拥有域内管理权限（成员审核、邀请、踢人、角色、房间布局等） |
 | `member` | 普通成员，可正常收听和发言 |
+
+域内支持自定义角色（`/domain/roles/list|create|update|delete`，均需要 `domain:role:manage`），每个角色携带一组域权限码。建域时默认初始化 `owner` / `admin` / `member` 三个角色。
 
 ### 成员管理操作
 
-- **踢出**：将成员移出域，需要 `domain:kick`
-- **改角色**：为成员分配域内角色，需要 `domain:role:manage`
-- **禁言**（需平台级 `mute:manage`）：用户级全局禁言，禁止其发布本地音轨、仍可收听；不是域内单独禁言
-- **封禁**：加入黑名单，禁止再次加入
+- **查看成员**：`/domain/members`，返回域内成员及其域角色
+- **踢出**：`/domain/kick`，需要 `domain:kick`（域角色或平台权限）
+- **改角色**：`/domain/members/update-role`，需要 `domain:role:manage`
+- **角色 CRUD**：`/domain/roles/*`，需要 `domain:role:manage`
+- **修改域信息**：`/domain/update`，需要域主、`domain:manage` 域角色或平台权限
+- **删除域**：`/domain/delete`，需要域主或平台 `domain:delete`，删除后不可恢复
+- **退出域**：`/domain/leave`，owner 需先转移或删除域（实现上禁止 owner 直接退出）
+- **禁言**：平台级 `mute:manage`，是用户级全局禁言，禁止其发布本地音轨、仍可收听；不是域内单独禁言
+- **封禁**：平台级封禁，加入黑名单后禁止登录
 
 ## 相关接口
 
+所有接口前缀为 `/api/v1`，除特别说明外都需要登录（HttpOnly Cookie 或 `Authorization: Bearer`）。
+
 ### 域
 
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/api/v1/domain/create` | 建域（限流 10 次/分钟） |
-| POST | `/api/v1/domain/list-public` | 公开域列表，需登录（JWT + BanCheck），但不要求额外权限码 |
-| POST | `/api/v1/domain/my-domains` | 当前用户加入的域 |
-| POST | `/api/v1/domain/leave` | 退出 |
-| POST | `/api/v1/domain/kick` | 踢人 |
-| POST | `/api/v1/domain/members` | 成员列表 |
+| 方法 | 路径 | 权限 / 说明 |
+|------|------|-------------|
+| POST | `/domain/create` | `domain:create`，限流 10 次/分钟 |
+| POST | `/domain/get` | 域成员，按 `domain_uuid` 获取域详情 |
+| POST | `/domain/list` | `domain:read`，管理端域列表 |
+| POST | `/domain/list-public` | 登录即可，公开域搜索/列表 |
+| POST | `/domain/my-domains` | 当前用户已加入的域 |
+| POST | `/domain/update` | 域主 / `domain:manage`，修改名称、简介、图标、公开状态 |
+| POST | `/domain/delete` | 域主 / `domain:delete` |
+| POST | `/domain/leave` | 域成员，退出域 |
+| POST | `/domain/kick` | `domain:kick` |
+| POST | `/domain/members` | 域成员，成员列表 |
+| POST | `/domain/my-permissions` | 域成员，返回当前用户在域内的角色与权限 |
+| POST | `/domain/roles/list` | `domain:role:manage`，域角色列表 |
+| POST | `/domain/roles/create` | `domain:role:manage`，新建域角色 |
+| POST | `/domain/roles/update` | `domain:role:manage`，更新域角色权限 |
+| POST | `/domain/roles/delete` | `domain:role:manage`，删除域角色 |
+| POST | `/domain/members/update-role` | `domain:role:manage`，调整成员域角色 |
+| POST | `/domain/layout/get` | 登录用户，读取个人域侧栏布局（排序与域分组） |
+| POST | `/domain/layout/save` | 登录用户，保存个人域侧栏布局 |
+| POST | `/domain/room-layout/get` | 域成员，读取该域房间分组与排序 |
+| POST | `/domain/room-layout/save` | `domain:room-layout:manage`，保存房间布局 |
 
-### 邀请与加入
+### 邀请与加入审核
 
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/api/v1/invite/preview` | 公开预览邀请码对应域（限流 20 次/小时） |
-| POST | `/api/v1/invite/register` | 凭邀请码注册（限流 20 次/小时） |
-| POST | `/api/v1/invite/join` | 已登录用户凭码加入 |
-| POST | `/api/v1/invite/my-request` | 查看自己的加入申请 |
-| POST | `/api/v1/invite/cancel-request` | 撤回加入申请 |
-| POST | `/api/v1/domain/invites/list` | 域邀请码列表 |
-| POST | `/api/v1/domain/invites/create` | 创建邀请码 |
-| POST | `/api/v1/domain/invites/disable` | 停用邀请码 |
-| POST | `/api/v1/domain/invites/redemptions` | 邀请码使用记录 |
-| POST | `/api/v1/domain/join-requests/list` | 加入申请列表（管理员） |
-| POST | `/api/v1/domain/join-requests/review` | 审批加入申请（管理员） |
-| POST | `/api/v1/domain/join-approval/config` | 入域审核配置（管理员） |
+| 方法 | 路径 | 权限 / 说明 |
+|------|------|-------------|
+| POST | `/invite/preview` | 公开，按邀请码预览域，限流 20 次/小时 |
+| POST | `/invite/register` | 公开，凭邀请码注册，限流 20 次/小时 |
+| POST | `/invite/join` | 登录用户凭码加入（或提交审核） |
+| POST | `/invite/my-request` | 登录用户，查询某域的申请状态 |
+| POST | `/invite/my-requests` | 登录用户，自己的全部入域申请 |
+| POST | `/invite/cancel-request` | 登录用户，撤回待审核申请 |
+| POST | `/domain/invites/list` | `domain:invite:manage`，邀请码列表 |
+| POST | `/domain/invites/create` | `domain:invite:manage`，创建邀请码 |
+| POST | `/domain/invites/disable` | `domain:invite:manage`，停用邀请码 |
+| POST | `/domain/invites/redemptions` | `domain:invite:manage`，邀请码使用记录 |
+| POST | `/domain/join-requests/list` | `domain:member:review`，加入申请列表 |
+| POST | `/domain/join-requests/review` | `domain:member:review`，审批申请 |
+| POST | `/domain/join-approval/config` | `domain:manage` 或 `domain:member:review`，读取/修改审核配置 |
+
+完整请求与响应字段见 [API 参考](/reference/api) 与 Swagger（仅非生产环境，`/swagger/index.html`）。
 
 ## 下一步
 
 - [权限说明](/guide/permissions) — 平台角色和域角色的区别
 - [界面导览](/guide/tour) — 这些功能在界面中的位置
+- [房间与消息](/reference/api) — 房间、消息、私聊接口

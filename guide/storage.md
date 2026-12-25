@@ -14,12 +14,11 @@
 ```ini
 STORAGE_TYPE=local
 STORAGE_LOCAL_DIR=uploads
-STORAGE_PATH_PREFIX=uploads/
 ```
 
-文件会存到 `uploads/` 目录（相对进程工作目录）。Docker 部署时对应容器内的 `/app/uploads`，compose 已将其挂载为卷，容器重建不会丢失数据。
+文件会存到 `uploads/` 目录（相对进程工作目录），通过应用内置的 `/uploads/*` 路由对外提供访问。Docker 部署时对应容器内的 `/app/uploads`，compose 已将其挂载为卷，容器重建不会丢失数据。
 
-如需调整位置，修改 `STORAGE_LOCAL_DIR` 即可。
+如需调整位置，修改 `STORAGE_LOCAL_DIR` 即可。`STORAGE_PATH_PREFIX` 只对 `s3` 模式生效，`local` 模式会忽略它。
 
 **何时需要更换存储方式**
 
@@ -46,24 +45,31 @@ STORAGE_ENCRYPT_KEY=<64 位十六进制>
 几个要点：
 
 - **`STORAGE_REGION`**：R2 填 `auto`，AWS 填实际区域，MinIO 取值任意但必须非空
-- **`STORAGE_PUBLIC_BASE_URL`**：走 CDN 时填 CDN 域名，不填则通过 endpoint 直连
+- **`STORAGE_PUBLIC_BASE_URL`**：走 CDN 或公开读域名时填该基础地址，不填则以存储端点生成访问 URL
+- **`STORAGE_PATH_PREFIX`**：对象键前缀（默认 `uploads/`），仅 `s3` 模式生效
 - **`STORAGE_ENCRYPT_KEY`**：生产环境必填，用于加密存入数据库的 Access Key / Secret。该密钥丢失后，之前存储的配置将无法解密
 
 ### 用 Docker Compose 自带的 RustFS
 
-compose 里有一个 `rustfs` 档位，提供 S3 兼容的本地对象存储：
+全档位 compose（`deploy/docker-compose.standard.yml`）里有一个 `rustfs` 档位，提供 S3 兼容的本地对象存储：
 
 ```ini
 COMPOSE_PROFILES=app,livekit,postgres,rustfs
 STORAGE_TYPE=s3
 STORAGE_ENDPOINT=http://rustfs:9000
 STORAGE_BUCKET=gospeak
-STORAGE_ACCESS_KEY=rustfsadmin
-STORAGE_SECRET_KEY=rustfsadmin
+STORAGE_ACCESS_KEY=<自定义 Access Key>
+STORAGE_SECRET_KEY=<自定义 Secret Key>
 STORAGE_REGION=us-east-1
 ```
 
-生产环境应替换默认的 `rustfsadmin` 凭据。
+RustFS 的默认账号密码是 `rustfsadmin` / `rustfsadmin`，**生产环境必须替换**；同时需要把 `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` 与上面两项保持一致（未显式设置时容器内仍会用默认值）。
+
+在仓库根目录启动：
+
+```bash
+docker compose -f deploy/docker-compose.standard.yml up -d
+```
 
 ## 上传流程
 
@@ -90,9 +96,9 @@ STORAGE_REGION=us-east-1
 
 管理员可以在「管理 → 存储」页面直接修改，修改结果存入数据库，立即生效，无需重启。
 
-保存后有「测试配置」按钮，会实际向存储写入一个测试对象再删除，用于验证连通性。
+保存后有「测试配置」按钮，会实际向存储写入一个测试对象再删除，用于验证连通性；「测试配置」只测试表单值，不会写入数据库。
 
-数据库中的配置优先级高于环境变量。需要回到环境变量的取值时，在后台清空对应配置项。
+**只要数据库 `storage_configs` 表有记录，就以数据库配置为准，优先级高于环境变量**；要回退到环境变量取值，需要删除该表中对应记录并重启（从未在后台保存过配置时直接使用环境变量与默认值）。
 
 ## 排查问题
 
@@ -116,13 +122,13 @@ curl -I https://your-s3-endpoint
 
 | 方法 | 路径 | 权限 | 用途 |
 |------|------|------|------|
-| POST | `/api/v1/storage/presign` | 登录即可 | 拿上传地址 |
-| POST | `/api/v1/storage/confirm` | 登录即可 | 确认上传完成 |
-| POST | `/api/v1/storage/upload` | 登录即可 | 直传（小文件） |
-| POST | `/api/v1/storage/delete` | `storage:delete` | 删对象 |
-| POST | `/api/v1/storage/config` | `storage:read` | 读配置 |
-| POST | `/api/v1/storage/update-config` | `storage:manage` | 改配置 |
-| POST | `/api/v1/storage/test-config` | `storage:read` | 测连通性 |
+| POST | `/api/v1/storage/presign` | 登录即可 | 获取上传地址（`local` 模式返回后端直传地址） |
+| POST | `/api/v1/storage/confirm` | 登录即可 | 确认上传完成并登记对象 |
+| POST | `/api/v1/storage/upload` | 登录即可 | 直接上传文件（小文件 / local 模式） |
+| POST | `/api/v1/storage/delete` | `storage:delete` | 删除对象 |
+| POST | `/api/v1/storage/config` | `storage:read` | 读取配置（密钥字段不回显，只返回是否已设置） |
+| POST | `/api/v1/storage/update-config` | `storage:manage` | 修改配置并立即重建 provider |
+| POST | `/api/v1/storage/test-config` | `storage:read` | 用表单值测试连通性 |
 
 ## 下一步
 

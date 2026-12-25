@@ -8,6 +8,7 @@
 2. 跳转到 GitHub 授权页
 3. 用户同意后 GitHub 跳回服务器回调地址
 4. 服务器使用 code 换取用户信息，查找或创建本地账号并签发令牌
+5. 回调响应通过 **HttpOnly Cookie**（`gospeak_token` / `gospeak_refresh_token`，名字可配置）写入登录态，与账号密码登录保持一致
 
 全部配置在后台完成，无需修改代码，也无需重启服务。
 
@@ -54,6 +55,15 @@ curl -X POST https://voice.example.com/api/v1/oauth/admin/providers \
 
 各平台的授权地址、换 token 地址、用户信息地址均为内置值，无需填写。仅当接入其他平台时才需要自行提供完整配置。
 
+为了隔离本地开发与生产，环境变量与回调流程还涉及：
+
+| 变量 / 行为 | 说明 |
+|-------------|------|
+| `OAUTH_AUTO_CREATE_USER` | 默认 `true`：OAuth 登录遇到未绑定的第三方身份时自动新建本地账号；设为 `false` 时**拒绝自动建号**，仅允许已绑定账号通过该平台登录（未绑定用户需先用账号密码登录并在「设置 → 账户」完成绑定） |
+| `STORAGE_ENCRYPT_KEY` | 生产必填，用于加密保存 OAuth provider 的 `client_secret` |
+
+OAuth 回调成功后与普通登录一样写 HttpOnly Cookie，同时 API 也支持 `Authorization: Bearer <access_token>` 用于脚本调用。
+
 ## 第三步：验证
 
 退出登录并回到登录页，页面上应出现「使用 GitHub 登录」的按钮。
@@ -65,9 +75,19 @@ curl -X POST https://voice.example.com/api/v1/oauth/admin/providers \
 首次使用某个平台登录时，系统按「平台 + 平台用户 ID」查找已有绑定关系：
 
 - 已绑定 → 直接登录对应账号
-- 未绑定 → 新建一个本地账号，用户名取平台昵称（重名自动追加后缀）
+- 未绑定且 `OAUTH_AUTO_CREATE_USER=true` → 新建本地账号，用户名取平台昵称（重名自动追加后缀）
+- 未绑定且 `OAUTH_AUTO_CREATE_USER=false` → 拒绝登录，提示先登录原账号后绑定该第三方账号
 
 同一用户通过 GitHub 与 Google 两个平台登录时，默认会产生**两个独立账号**。账号合并需要手动处理，当前版本没有自动合并机制。
+
+### 已登录用户绑定与解绑
+
+登录后进入「设置 → 账户」可以管理第三方账号：
+
+- 「已绑定」区域列出当前账号关联的所有第三方登录方式，可点击解除绑定
+- 「可绑定」区域列出当前系统启用的其他平台，点击后在弹窗中完成授权绑定
+- 绑定使用弹窗触发 `GET /api/v1/oauth/bind/:provider`（需携带当前登录 Cookie），回调写入绑定关系后关闭弹窗
+- 解绑后该第三方登录方式无法再登录此账号；最后一个登录方式存在时允许解绑第三方（账号仍可用密码登录）
 
 ## 常见问题排查
 
@@ -90,13 +110,16 @@ Google Cloud Console 中的「已获授权的重定向 URI」需要一字不差�
 
 | 方法 | 路径 | 权限 | 用途 |
 |------|------|------|------|
-| GET | `/api/v1/oauth/providers` | 公开 | 登录页获取可用平台列表 |
+| GET | `/api/v1/oauth/providers` | 公开 | 登录页获取已启用平台列表（只返回名称等公开字段） |
 | GET | `/api/v1/oauth/login/:provider` | 公开 | 发起授权跳转 |
-| GET | `/api/v1/oauth/callback/:provider` | 公开 | 平台回调 |
-| GET | `/api/v1/oauth/admin/providers` | `oauth:read` | 后台列表 |
-| POST | `/api/v1/oauth/admin/providers` | `oauth:manage` | 新增 |
-| PUT | `/api/v1/oauth/admin/providers` | `oauth:manage` | 修改 |
-| DELETE | `/api/v1/oauth/admin/providers/:id` | `oauth:manage` | 删除 |
+| GET | `/api/v1/oauth/callback/:provider` | 公开 | 平台回调，建立登录态或绑定关系 |
+| GET | `/api/v1/oauth/bind/:provider` | 登录即可 | 为当前账号发起绑定授权 |
+| GET | `/api/v1/oauth/accounts` | 登录即可 | 当前账号已绑定的第三方账号列表 |
+| DELETE | `/api/v1/oauth/accounts/:provider` | 登录即可 | 解除指定平台绑定 |
+| GET | `/api/v1/oauth/admin/providers` | `oauth:read` | 后台 provider 列表（不含密钥明文） |
+| POST | `/api/v1/oauth/admin/providers` | `oauth:manage` | 新增 provider |
+| PUT | `/api/v1/oauth/admin/providers` | `oauth:manage` | 修改 provider（id 在请求体中） |
+| DELETE | `/api/v1/oauth/admin/providers/:id` | `oauth:manage` | 删除 provider |
 
 ## 下一步
 

@@ -42,22 +42,27 @@ docker run -d \
   -p 8998:8998 \
   --env-file deploy/.env \
   -v gospeak-db:/app/db \
+  -v gospeak-logs:/app/logs \
   -v gospeak-uploads:/app/uploads \
+  -v gospeak-nats:/app/nats \
+  -e NATS_STORE_DIR=/app/nats \
   ghcr.io/gospeak-org/gospeak:1
 ```
 
-启动后访问 `http://服务器IP:8998` 即为应用界面。
+启动后访问 `http://服务器IP:8998` 即为应用界面；镜像内已内嵌前端，无需单独挂载静态目录。
 
 ### 参数说明
 
 | 参数 | 作用 |
 |------|------|
 | `--restart unless-stopped` | 崩溃后自动重启，手动停止的容器不重启 |
-| `--env-file` | 读取配置文件。先执行 `cd deploy && ./init.sh` 生成 |
-| `-v gospeak-db:/app/db` | 数据库数据落盘，容器删除后数据仍然保留 |
+| `--env-file` | 读取配置文件。先执行 `cd deploy && ./init.sh` 生成；镜像以 `-e prod` 启动，`JWT_KEY`、`STORAGE_ENCRYPT_KEY`、`METRICS_TOKEN` 等生产必填项缺一不可 |
+| `-v gospeak-db:/app/db` | 数据库文件落盘，容器删除后数据仍然保留 |
+| `-v gospeak-logs:/app/logs` | 日志落盘（`LOG_OUTPUT=file/both` 时使用） |
 | `-v gospeak-uploads:/app/uploads` | 上传文件落盘 |
+| `-v gospeak-nats:/app/nats` + `NATS_STORE_DIR` | 内嵌 NATS JetStream（JWT 签名密钥 / 登出黑名单 / refresh-family）落盘。不挂该卷会导致每次重建容器全体用户被强制登出 |
 
-**两个卷不能省略。** 不挂载卷时，容器重建后数据会全部丢失。
+**数据卷不能省略。** 不挂载卷时，容器重建后数据会全部丢失；`gospeak-db` 与 `gospeak-nats` 都不能省。
 
 ### 不使用 env 文件
 
@@ -69,14 +74,22 @@ docker run -d \
   --restart unless-stopped \
   -p 8998:8998 \
   -e JWT_KEY="$(openssl rand -hex 32)" \
+  -e STORAGE_ENCRYPT_KEY="$(openssl rand -hex 32)" \
+  -e METRICS_TOKEN="$(openssl rand -hex 32)" \
   -e SFU_PROVIDER=livekit \
   -e LIVEKIT_HOST=ws://你的LiveKit地址:7880 \
   -e LIVEKIT_KEY=你的key \
   -e LIVEKIT_SECRET=你的secret \
+  -e STORAGE_TYPE=local \
   -v gospeak-db:/app/db \
+  -v gospeak-logs:/app/logs \
   -v gospeak-uploads:/app/uploads \
+  -v gospeak-nats:/app/nats \
+  -e NATS_STORE_DIR=/app/nats \
   ghcr.io/gospeak-org/gospeak:1
 ```
+
+镜像入口固定为 `/app/gospeak server -e prod`，所以即使不设 `APP_ENV`，生产必填项（`JWT_KEY` 至少 32 字符、`STORAGE_ENCRYPT_KEY` 64 位 hex、`METRICS_TOKEN`）仍会校验。
 
 ## 语音服务配置
 
@@ -88,6 +101,8 @@ docker run -d \
 - LiveKit 与应用部署在同一台机器 → 另起一个容器，并与应用放入同一个 Docker 网络：
 
 ```bash
+# 让 shell 中拿到 LIVEKIT_KEY / LIVEKIT_SECRET 供 LiveKit 容器环境注入
+set -a && . ./deploy/.env && set +a
 docker network create gospeak
 
 docker run -d \
@@ -97,8 +112,10 @@ docker run -d \
   -p 7882:7882 \
   -p 7882:7882/udp \
   -p 3478:3478/udp \
+  -e LIVEKIT_KEYS="${LIVEKIT_KEY}: ${LIVEKIT_SECRET}" \
+  -e LIVEKIT_WEBHOOK_API_KEY="${LIVEKIT_KEY}" \
   -v $(pwd)/deploy/livekit/livekit.yaml:/etc/livekit.yaml \
-  livekit/livekit-server:v1.13.11 \
+  livekit/livekit-server:v1.14.1 \
   --config /etc/livekit.yaml
 
 docker run -d \
@@ -108,9 +125,14 @@ docker run -d \
   -p 8998:8998 \
   --env-file deploy/.env \
   -v gospeak-db:/app/db \
+  -v gospeak-logs:/app/logs \
   -v gospeak-uploads:/app/uploads \
+  -v gospeak-nats:/app/nats \
+  -e NATS_STORE_DIR=/app/nats \
   ghcr.io/gospeak-org/gospeak:1
 ```
+
+`deploy/livekit/livekit.yaml` 中 `keys: {}` 且 webhook 依赖 `LIVEKIT_WEBHOOK_API_KEY`（LiveKit 1.13+ 启动必填）；必须像上面那样注入两个环境变量，不能只挂配置文件。配置里的 webhook 地址 `http://gospeak:8998/api/v1/signal/webhook` 依赖容器名为 `gospeak` 且与 LiveKit 在同一自定义网络。
 
 在同一网络内，应用的 `LIVEKIT_HOST` 填写 `ws://livekit:7880`（使用服务名，而非 `localhost`——容器内的 localhost 指容器自身）。
 
@@ -125,16 +147,17 @@ docker run -d \
 需要修改代码或不使用官方镜像时：
 
 ```bash
-# 仓库根目录
-docker build -t gospeak .
+# 仓库根目录（Dockerfile 在 deploy/ 下，必须用 -f 指定且构建上下文为仓库根）
+git submodule update --init --recursive
+docker build -f deploy/Dockerfile -t gospeak:local .
 ```
 
-该 Dockerfile 会在容器内构建前端并打包进 Go 二进制，最终镜像只包含一个可执行文件。
+`deploy/Dockerfile` 会先在容器内从 `client/web` 构建前端并放入 `server/server/internal/webui/dist`，再与 Go 服务一起打包进镜像。子模块未初始化时构建会缺文件失败。
 
 运行时将镜像名替换为自建镜像：
 
 ```bash
-docker run -d ... gospeak
+docker run -d ... gospeak:local
 ```
 
 ## 日常操作
@@ -178,7 +201,8 @@ sudo systemctl restart docker
 **自行构建**
 
 ```bash
-docker build -t gospeak .
+git submodule update --init --recursive
+docker build -f deploy/Dockerfile -t gospeak:local .
 ```
 
 基础镜像能够拉取时，该方式即可成功。
@@ -186,7 +210,7 @@ docker build -t gospeak .
 ## 常见问题
 
 **容器启动后立即退出**
-执行 `docker logs gospeak` 查看原因。常见原因是配置缺失（`JWT_KEY` 为空）或数据库路径无权限。
+执行 `docker logs gospeak` 查看原因。常见原因是生产必填项缺失（`JWT_KEY` 过短或占位值、`STORAGE_ENCRYPT_KEY` 缺失或不是 64 位 hex、`METRICS_TOKEN` 为空）、`LIVEKIT_KEY`/`LIVEKIT_SECRET` 只配了一项，或数据库路径无权限。
 
 **重启容器后数据丢失**
 容器未挂载卷。启动命令中补上 `-v`。

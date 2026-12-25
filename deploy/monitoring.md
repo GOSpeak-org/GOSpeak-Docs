@@ -9,7 +9,7 @@ COMPOSE_PROFILES=app,livekit,observability
 ```
 
 ```bash
-docker compose -f docker-compose.standard.yml up -d
+docker compose -f deploy/docker-compose.standard.yml up -d
 ```
 
 启动后可以访问：
@@ -47,22 +47,25 @@ Grafana 自带一个 GOSpeak Overview 仪表盘，包含：
 
 | 前缀 | 内容 |
 |------|------|
-| `gospeak_http_*` | 请求总数、耗时分布、状态码 |
-| `gospeak_ws_*` | WebSocket 连接数、房间数、在线用户、掉线数 |
-| `gospeak_db_*` | 数据库连接状态 |
+| `gospeak_http_*` | 请求总数、耗时分布、状态码（`request_duration_seconds` 等） |
+| `gospeak_ws_*` | 房间数、房间内人数、在线用户、掉线计数（`ws_rooms` / `ws_participants` / `ws_online_users` / `ws_client_dropped`） |
+| `gospeak_db_*` | 数据库连接状态、连接池使用与等待（`db_connected` / `db_connections_*` / `db_wait_*`） |
+| `gospeak_eventbus_*` | 内嵌事件总线连接与发布丢弃计数 |
+| `gospeak_disk_*` / `gospeak_cpu_percent` | 磁盘与 CPU 使用情况 |
+| `gospeak_up` | 应用存活标志 |
 | `go_*` / `process_*` | Go 运行时和进程自身指标 |
 
 ### 日志
 
 Promtail 自动采集所有容器的 stdout，解析为结构化字段写入 Loki。在 Grafana 中可按级别、容器名筛选。
 
-前提是应用日志输出为 JSON：
+前提是应用日志输出为 JSON。生产模式（`server -e prod`）默认就是 JSON，也可显式指定：
 
 ```ini
 LOG_FORMAT=json
 ```
 
-未设置时是纯文本，Loki 里只能全文搜索，无法按字段过滤。
+若设为 `text`，Loki 里只能全文搜索，无法按字段过滤。
 
 ### 告警
 
@@ -114,13 +117,13 @@ curl -f http://localhost:8998/ping
 Prometheus 无法抓取应用。在 Prometheus 的 Targets 页面查看 `gospeak` 那个 target 的状态，通常是网络不通或应用未启动。
 
 **日志面板为空**
-应用未输出 JSON 格式日志。设置 `LOG_FORMAT=json` 后重启。
+应用未输出 JSON 格式日志（例如显式设了 `LOG_FORMAT=text`）。设置 `LOG_FORMAT=json` 后重启。
 
 **告警持续未发送**
 Alertmanager 里未配置接收器，或者配置了但未重启。查看 `docker compose -f deploy/docker-compose.standard.yml logs alertmanager`（全档位版）。
 
 **磁盘被日志撑满**
-Loki 默认保留期可能太长。修改 `deploy/observability/loki/loki-config.yml` 里的 `retention_period`。
+Loki 默认保留 7 天（`retention_period: 168h`）。可在 `deploy/observability/loki/loki-config.yml` 调小保留期，并检查日志轮转配置。
 
 ## 下一步
 

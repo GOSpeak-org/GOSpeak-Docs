@@ -34,18 +34,18 @@ export default defineConfig({
             { text: '五分钟跑起来', link: '/guide/quickstart' },
             { text: '界面导览', link: '/guide/tour' },
             { text: '桌面客户端', link: '/guide/desktop' },
+            { text: '移动客户端', link: '/guide/mobile' },
           ],
         },
         {
           text: '配置',
           items: [
             { text: '配置项', link: '/guide/configuration' },
-            { text: '域与频道', link: '/guide/domains' },
+            { text: '域与房间', link: '/guide/domains' },
             { text: '权限', link: '/guide/permissions' },
             { text: '文件存储', link: '/guide/storage' },
             { text: '邮件', link: '/guide/email' },
             { text: '第三方登录', link: '/guide/oauth' },
-            { text: '插件系统', link: '/guide/plugin' },
           ],
         },
         {
@@ -93,7 +93,6 @@ export default defineConfig({
           text: '参考',
           items: [
             { text: 'API', link: '/reference/api' },
-            { text: '插件 API', link: '/reference/plugin-api' },
             { text: '信令事件', link: '/reference/events' },
             { text: '错误码', link: '/reference/errors' },
           ],

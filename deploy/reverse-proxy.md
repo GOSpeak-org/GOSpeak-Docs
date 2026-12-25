@@ -26,10 +26,10 @@ COMPOSE_PROFILES=app,livekit,edge
 GOSPEAK_DOMAIN=voice.example.com
 ```
 
-然后：
+然后（也可以在 `deploy/` 目录执行 `./init.sh --domain voice.example.com` 自动生成配置）：
 
 ```bash
-docker compose -f docker-compose.standard.yml up -d --build
+docker compose -f deploy/docker-compose.standard.yml up -d
 ```
 
 Caddy 会自动完成以下工作：
@@ -57,7 +57,7 @@ Caddy 会自动完成以下工作：
 
 ## 已有反代：指向同一个上游
 
-当入口已经是 Nginx、Traefik、Dokploy、宝塔之类的组件时，**不开启 `edge` 档位**，由现有反代指向 `gospeak:8998`：
+当入口已经是 Nginx、Traefik、Dokploy、宝塔之类的组件时，**不开启 `edge` 档位**，由现有反代指向应用宿主机上的 `8998` 端口（compose 网络内的服务名为 `gospeak:8998`）：
 
 ```ini
 # deploy/.env
@@ -145,7 +145,7 @@ Nginx 默认值只有 1m，上传大文件时报 413。按需要调整到 20m �
 https://voice.example.com  →  serverUrl = wss://voice.example.com/livekit
 ```
 
-反代把 `/livekit` 当作普通路径转发到 `gospeak:8998`，应用内部再转到 LiveKit 的 7880，WebSocket 升级由应用和 Caddy/Nginx 各自处理。
+反代把 `/livekit` 当作普通路径转发到应用的 `8998` 端口，应用内部再转到 LiveKit 的 7880，WebSocket 升级由应用和 Caddy/Nginx 各自处理。在仓库根目录启动全档位编排：`docker compose -f deploy/docker-compose.standard.yml up -d`。
 
 ## 常见问题
 

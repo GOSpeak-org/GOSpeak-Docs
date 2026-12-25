@@ -1,21 +1,21 @@
 # 语音服务
 
-GOSpeak 自身不实现音频转发，由 LiveKit 承担。
+GOSpeak 自身不实现音频与屏幕共享的媒体转发，由 LiveKit 承担。当前版本语音房间支持语音与屏幕共享，不含摄像头视频通话。
 
 ## 拆分的原因
 
-音频转发是 IO 密集型工作：一人发言，音频需同时推送给房间内其他所有成员。放在业务进程内会拖慢整个应用。
+音频与屏幕共享转发是 IO 密集型工作：一人发言或共享屏幕，媒体流需同时推送给房间内其他所有成员。放在业务进程内会拖慢整个应用。
 
 拆分后的职责边界：
 
 - 应用负责签发令牌、管理房间成员、处理业务逻辑
-- LiveKit 只负责转发音频
+- LiveKit 只负责转发音频与屏幕共享画面
 - 两者独立扩容、独立重启
 
 ## 数据流向
 
 ```
-1. 用户进频道
+1. 用户进房间
         │
 2. 前端问应用要令牌
    POST /api/v1/signal/token
@@ -27,8 +27,8 @@ GOSpeak 自身不实现音频转发，由 LiveKit 承担。
    wss://<你的域名>/livekit/rtc/v1?access_token=...
    （同源反代，应用内部再转到 livekit:7880）
         │
-5. 音频在浏览器和 LiveKit 之间直连
-   应用完全不参与
+5. 音频与屏幕共享在浏览器和 LiveKit 之间直连
+   应用完全不参与媒体转发
 ```
 
 关键在第三步：**令牌由应用签发，LiveKit 只验签**。应用由此控制谁能进入哪个房间，LiveKit 无需了解业务逻辑。
@@ -78,13 +78,13 @@ LIVEKIT_SECRET=你的secret
 | 房间内有谁 | 两方均有，应用维护自己的状态 |
 | 踢人 | 应用调用 LiveKit 管理 API |
 | 禁言 | 应用策略强制（用户级全局）；能力支持时经 LiveKit 媒体层尽力 hard mute |
-| 音频转发 | LiveKit |
+| 音频与屏幕共享转发 | LiveKit（屏幕共享走 LiveKit 的视频 track） |
 | 谁在说话 | LiveKit 的 active speaker 事件，应用转发给前端 |
 | 房间生命周期 | 应用决定，通知 LiveKit |
 
 ## 管理后台配置
 
-管理后台「SFU 管理」中可直接修改，保存至数据库后立即生效。
+管理后台「SFU」标签页中可直接修改，保存至数据库后立即生效。
 
 当前仅支持 livekit，不可运行时切换到其他后端；非空的 `LIVEKIT_HOST` / `LIVEKIT_KEY` / `LIVEKIT_SECRET` 环境变量优先，数据库值仅在对应 env 留空时生效。
 
@@ -96,11 +96,12 @@ LIVEKIT_SECRET=你的secret
 | GET | `/api/v1/signal/rooms` | admin 角色 | 列出当前房间（`RequireRole("admin")`） |
 | GET | `/api/v1/signal/participants` | admin 角色 | 列出房间成员（`RequireRole("admin")`） |
 | GET | `/api/v1/signal/ws-endpoint` | 登录即可 | 获取信令地址 |
-| POST | `/api/v1/signal/webhook` | LiveKit 调用 | 接收房间/成员事件 |
-| POST | `/api/v1/sfu/config` | `sfu:manage` | 读取当前配置 |
+| POST | `/api/v1/signal/webhook` | LiveKit 调用（需签名校验） | 接收房间/成员/轨道事件 |
+| POST | `/api/v1/sfu/config` | `sfu:manage` | 读取当前激活 provider 的配置 |
+| POST | `/api/v1/sfu/config/:provider` | `sfu:manage` | 读取指定 provider 配置 |
 | POST | `/api/v1/sfu/update-config` | `sfu:manage` | 修改配置并激活 |
 | POST | `/api/v1/sfu/providers` | `sfu:manage` | 列出已配置的 provider |
-| POST | `/api/v1/sfu/effective-config` | `sfu:manage` | 读取当前生效配置 |
+| POST | `/api/v1/sfu/effective-config` | `sfu:manage` | 读取实际生效配置（标注 env / DB 来源） |
 
 ## 下一步
 

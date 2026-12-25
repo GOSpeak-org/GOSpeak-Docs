@@ -7,7 +7,7 @@ titleTemplate: 自部署的游戏语音平台
 hero:
   name: GOSpeak
   text: 自托管的游戏语音平台
-  tagline: 单个二进制即可运行，前端内嵌。基于 LiveKit 提供语音，数据存储于自有服务器。
+  tagline: 官方镜像开箱即用、前端内嵌。基于 LiveKit 提供语音与屏幕共享，数据存储于自有服务器与数据库。
   image:
     src: /logo.png
     alt: GOSpeak
@@ -23,7 +23,7 @@ hero:
       link: /deploy/
 ---
 
-<p class="landing-platforms">浏览器直接访问 · macOS · Windows · Linux 桌面端</p>
+<p class="landing-platforms">浏览器直接访问 · macOS · Windows · Linux · Android</p>
 
 ## 界面预览
 
@@ -41,18 +41,18 @@ hero:
   </figure>
   <figure>
     <img src="/screenshots/room.png" alt="语音房间" />
-    <figcaption>语音房间 — 频道树、实时发言检测、成员面板与逐人音量</figcaption>
+    <figcaption>语音房间 — 房间树、实时发言检测、成员面板与逐人音量</figcaption>
   </figure>
 </div>
 
 <div class="screenshot-pair">
   <figure>
     <img src="/screenshots/chat.png" alt="聊天" />
-    <figcaption>聊天 — 频道与私聊共用一栏，右侧常驻成员列表</figcaption>
+    <figcaption>聊天 — 房间与私聊共用一栏，右侧常驻成员列表</figcaption>
   </figure>
   <figure>
     <img src="/screenshots/invite.png" alt="邀请码" />
-    <figcaption>邀请码 — 按域创建、禁用与查看使用记录</figcaption>
+    <figcaption>分享链接 — 按域创建邀请码（备注 / 有效期 / 使用上限），复制链接、禁用与查看使用记录</figcaption>
   </figure>
 </div>
 
@@ -94,8 +94,8 @@ hero:
 
 <div class="stat-grid">
   <div class="stat-card">
-    <strong>单二进制</strong>
-    <span>前端通过 go:embed 内嵌，下载即用。</span>
+    <strong>单镜像开箱即用</strong>
+    <span>官方 Docker 镜像构建时打包前端并 go:embed 内嵌，拉取即跑。</span>
   </div>
   <div class="stat-card">
     <strong>SQLite 开箱</strong>
@@ -119,27 +119,47 @@ hero:
   <div class="feature-card">
     <span class="feature-icon">🎙️</span>
     <h3>语音房间</h3>
-    <p>创建与加入语音频道，支持密码保护与人数上限。实时发言检测与逐人音量控制。</p>
+    <p>创建与加入语音房间，支持密码保护与人数上限。实时发言检测与逐人音量控制。</p>
   </div>
   <div class="feature-card">
     <span class="feature-icon">💬</span>
     <h3>文字消息</h3>
-    <p>频道消息与私聊会话，支持提及与表情回应。</p>
+    <p>房间消息与私聊会话，支持提及与表情回应。</p>
   </div>
   <div class="feature-card">
     <span class="feature-icon">🖥️</span>
     <h3>桌面客户端</h3>
-    <p>关窗进托盘、开机自启、全局快捷键与游戏内成员浮窗，与网页版共用同一套前端。</p>
+    <p>关闭行为可配（询问 / 托盘 / 退出）、全局快捷键与游戏内成员浮窗，与网页版共用同一套前端。</p>
+  </div>
+  <div class="feature-card">
+    <span class="feature-icon">📱</span>
+    <h3>移动客户端</h3>
+    <p>Android 原生壳支持后台音频、锁屏媒体控制与深链接；首次启动填写服务器地址即可连接自建服务。</p>
+  </div>
+  <div class="feature-card">
+    <span class="feature-icon">🖥️</span>
+    <h3>屏幕共享</h3>
+    <p>语音房间内可共享屏幕并选择画质，画面经 LiveKit 视频轨转发，支持全屏观看。</p>
+  </div>
+  <div class="feature-card">
+    <span class="feature-icon">🛡️</span>
+    <h3>域级治理</h3>
+    <p>平台角色与域角色分离，支持自定义域角色、入域审核、邀请码管理与房间分组布局。</p>
+  </div>
+  <div class="feature-card">
+    <span class="feature-icon">🔔</span>
+    <h3>公告与通知</h3>
+    <p>平台 / 域公告、未读标记与顶栏通知中心，支持中英文切换与多套深浅主题。</p>
   </div>
   <div class="feature-card">
     <span class="feature-icon">🚀</span>
-    <h3>单二进制部署</h3>
-    <p>裸二进制或 Docker Compose，五分钟上线。</p>
+    <h3>多种部署方式</h3>
+    <p>Docker Compose、单容器或裸二进制，配套反代、监控与备份方案。</p>
   </div>
 </div>
 
 <p class="feature-chips">
-  <span>同源 LiveKit 反代</span><span>域多租户</span><span>邀请码与入域审核</span><span>RBAC 权限</span><span>OAuth2 登录</span><span>邮件验证</span><span>对象存储</span><span>审计日志</span>
+  <span>同源 LiveKit 反代</span><span>屏幕共享</span><span>域多租户</span><span>域角色与入域审核</span><span>房间分组布局</span><span>RBAC 权限</span><span>OAuth2 登录</span><span>邮件验证</span><span>对象存储</span><span>审计日志</span><span>桌面与 Android 客户端</span>
 </p>
 
 <ClientDownload />

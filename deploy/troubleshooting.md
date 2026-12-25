@@ -2,20 +2,29 @@
 
 本页按症状组织，每一条均说明对应的判断方法与处理方式。
 
-> **档位提示**：下列命令以精简版（默认 `docker-compose.yml`）为例。若使用全档位版，请加 `-f deploy/docker-compose.standard.yml`，否则会查/操作到精简版容器。
+> **命令约定**：下文所有命令均在**仓库根目录**执行，并假设已在当前 shell 设置：
+>
+> ```bash
+> # 全档位版（生产推荐）
+> alias dc='docker compose -f deploy/docker-compose.standard.yml'
+> # 或精简版
+> # alias dc='docker compose -f deploy/docker-compose.yml'
+> ```
+>
+> 请按实际使用的入口二选一；不带 `-f` 的裸 `docker compose` 不会自动选中 `deploy/` 下的编排文件。
 
 ## 页面无法访问
 
 **确认容器运行状态**
 
 ```bash
-docker compose ps
+dc ps
 ```
 
 存在 `Exited` 或 `Restarting` 状态的容器时，查看对应日志：
 
 ```bash
-docker compose logs --tail=100 gospeak
+dc logs --tail=100 gospeak
 ```
 
 **容器运行正常但页面仍无法访问**
@@ -60,15 +69,13 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 **持续提示用户名或密码错误**
 
-默认管理员账号为 `admin` / `admin123`。若此前修改过密码且已遗忘，可进入容器直接修改数据库：
+默认管理员账号为 `admin` / `admin123`。若此前修改过密码且已遗忘，使用内置命令直接重置（无需旧密码，会让该用户所有旧令牌失效）：
 
 ```bash
-docker compose exec gospeak sh
-# 或进入数据库容器
-docker compose exec postgres psql -U gospeak -d gospeak
+dc exec gospeak /app/gospeak reset-password admin <新密码> -e prod
 ```
 
-上述方式均无法恢复时，可删除数据库重新初始化（数据将丢失）。
+裸二进制部署则在相同配置与数据目录下执行 `gospeak reset-password admin <新密码> -e prod`。重置后可在日志中确认成功，不需要手工改数据库；数据库被清空前请先确认 `DB_PATH` / `DB_HOST` 指向正确。
 
 ## 语音功能不可用
 
@@ -77,10 +84,10 @@ docker compose exec postgres psql -U gospeak -d gospeak
 ### 第一步：确认 LiveKit 运行状态
 
 ```bash
-docker compose ps livekit
-docker compose logs --tail=50 livekit
+dc ps livekit
+dc logs --tail=50 livekit
 # 从应用容器内部探测（7880 仅绑定宿主机回环，容器内使用服务名）
-docker compose exec gospeak wget -qO- http://livekit:7880
+dc exec gospeak wget -qO- http://livekit:7880
 ```
 
 有响应说明服务正常运行。
@@ -91,7 +98,7 @@ docker compose exec gospeak wget -qO- http://livekit:7880
 
 ```bash
 grep LIVEKIT_KEY deploy/.env
-grep -E "LIVEKIT_KEYS|LIVEKIT_WEBHOOK_API_KEY" <(docker compose config)
+grep -E "LIVEKIT_KEYS|LIVEKIT_WEBHOOK_API_KEY" <(dc config)
 ```
 
 若两侧不一致，重新执行 `./init.sh --force`。
@@ -115,14 +122,14 @@ UDP 端口未开放是语音不可用最常见的原因。云服务器在系统�
 - `7882/tcp` 媒体兜底
 - `3478/udp` TURN
 
-**全档位下 7880 / 7881 无需开放。** 全档位 compose 中 7880 只绑定宿主机回环（`127.0.0.1:7880`）供本机调试，信令对外走应用同源的 `/livekit`；7881 不再发布。精简版 `docker-compose.yml` 仍以 `7880:7880` / `7881:7881` 对公网发布。
+**7880 / 7881 均无需开放。** 精简版与全档位版共用 `deploy/docker-compose.base.yml`：7880 只绑定宿主机回环 `127.0.0.1:7880`，7881 不发布；浏览器信令走应用同源的 `/livekit` 反代。若自行部署 LiveKit，请用防火墙阻止公网访问 7880。
 
 ### 第四步：确认 ICE 候选地址
 
 检查 LiveKit 日志中的 `candidate` 相关信息：
 
 ```bash
-docker compose logs livekit | grep -i candidate
+dc logs livekit | grep -i candidate
 ```
 
 云服务器存在多块网卡时，`use_external_ip: true` 可能探测到内网地址。此时需手动指定：
@@ -171,7 +178,7 @@ client_max_body_size 100m;
 本机磁盘模式下，检查目录权限：
 
 ```bash
-docker compose exec gospeak ls -la /app/uploads
+dc exec gospeak ls -la /app/uploads
 ```
 
 **文件上传成功但图片不显示**
@@ -183,7 +190,7 @@ docker compose exec gospeak ls -la /app/uploads
 **启动时报连接失败**
 
 ```bash
-docker compose exec postgres pg_isready -U gospeak
+dc exec postgres pg_isready -U gospeak
 ```
 
 若检查不通，查看 postgres 容器日志。常见原因为 `DB_PASSWORD` 与 `POSTGRES_PASSWORD` 不一致。
@@ -238,9 +245,9 @@ docker system df
 docker system prune -a
 
 # 清理日志（未配置轮转时）
-docker compose down
+dc down
 sudo truncate -s 0 /var/lib/docker/containers/*/*-json.log
-docker compose -f docker-compose.standard.yml up -d
+dc -f docker-compose.standard.yml up -d
 ```
 
 长期方案为配置 Docker 日志轮转。
@@ -250,14 +257,14 @@ docker compose -f docker-compose.standard.yml up -d
 提交 issue 前先收集以下信息：
 
 ```bash
-# 版本
-cat VERSION
+# 版本（版本真源在 .github/versions/server.yaml）
+cat .github/versions/server.yaml
 
 # 容器状态
-docker compose ps
+dc ps
 
 # 应用日志
-docker compose logs --tail=200 gospeak > gospeak.log
+dc logs --tail=200 gospeak > gospeak.log
 
 # 配置（需抹除密钥）
 grep -vE "KEY|SECRET|PASSWORD" deploy/.env

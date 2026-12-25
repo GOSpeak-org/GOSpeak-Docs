@@ -43,12 +43,14 @@ EMAIL_CODE_SECRET=<随机字符串>
 openssl rand -hex 32
 ```
 
-修改完成后重启服务（必须显式带 `-f`，裸命令只会选中精简版）：
+修改完成后重启服务（在仓库根目录执行，必须显式带 `-f`）：
 
 ```bash
-docker compose -f docker-compose.standard.yml up -d
-# 精简起步版（无 edge/postgres/观察档位）：docker compose -f docker-compose.yml up -d
+docker compose -f deploy/docker-compose.standard.yml up -d
+# 精简起步版（无 edge/postgres/观察档位）：docker compose -f deploy/docker-compose.yml up -d
 ```
+
+> 首次启动时，服务会把 env 中的邮件配置写入数据库作为初始值；**之后以数据库配置为准**（后台「邮箱」页或 `/email/update-config`）。此后只改 `deploy/.env` 不会覆盖已有数据库配置，需要在后台修改，或删除数据库中的 `email_configs` 记录后重启。
 
 ## 验证配置
 
@@ -68,9 +70,9 @@ curl -X POST https://voice.example.com/api/v1/email/send_code \
 
 ## 后台管理
 
-管理员可以在「管理 → 邮箱」中修改这些配置，修改结果保存到数据库，无需重启。数据库中的配置优先级高于环境变量。
+管理员可以在「管理 → 邮箱」中修改这些配置，修改结果保存到数据库，无需重启。数据库中的配置优先级高于环境变量（首次启动时由 env 初始化，之后以数据库为准）。
 
-需要恢复环境变量的取值时，在后台将对应配置清空即可。
+需要重新从环境变量初始化时，删除数据库中的 `email_configs` 记录并重启服务（注意后台修改会立即生效，无需重启）。
 
 ## 节流参数
 
@@ -97,15 +99,15 @@ curl -X POST https://voice.example.com/api/v1/email/send_code \
 使用专门的邮件推送服务可以避免大部分此类问题。
 
 **配置修改后未生效**
-Docker 部署需要执行 `docker compose -f docker-compose.standard.yml up -d`（或显式对应的 `-f` 编排）重建容器，`restart` 不会重新读取环境变量。如果之前在后台修改过配置，数据库中的值会覆盖环境变量。
+如果改的是 `deploy/.env`：Docker 部署需要执行 `docker compose -f deploy/docker-compose.standard.yml up -d`（或显式对应的 `-f` 编排）重建容器，`restart` 不会重新读取环境变量；且首次启动后数据库 `email_configs` 的配置会覆盖环境变量，若后台保存过配置请直接在后台修改。如果改的是后台表单：保存即生效，无需重启。
 
 ## 相关接口
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/v1/email/send_code` | 发验证码（限流 5 次/分钟） |
-| POST | `/api/v1/email/verify_code` | 校验验证码 |
-| POST | `/api/v1/email/config` | 读邮件配置（需 `email_config:read`） |
+| POST | `/api/v1/email/send_code` | 公开，发验证码（限流 5 次/分钟） |
+| POST | `/api/v1/email/verify_code` | 公开，校验验证码（同一限流组 5 次/分钟） |
+| POST | `/api/v1/email/config` | 读邮件配置（需 `email_config:read`，密钥不回显） |
 | POST | `/api/v1/email/update-config` | 改邮件配置（需 `email_config:manage`） |
 
 ## 下一步

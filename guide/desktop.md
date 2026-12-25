@@ -1,16 +1,17 @@
 # 桌面客户端
 
-桌面客户端将同一套界面运行在系统 WebView 中，并补充浏览器不具备的原生能力：关窗进托盘、开机自启、全局快捷键、系统通知、游戏内覆盖层。
+桌面客户端将同一套界面运行在系统 WebView 中，并补充浏览器不具备的原生能力：托盘与后台运行、开机自启入口、全局快捷键、系统通知、游戏内覆盖层、单实例与深链接。
 
 ## 浏览器与桌面端对比
 
 | 场景 | 浏览器 | 桌面端 |
 |------|--------|--------|
 | 偶尔进入语音 | 适用 | 无必要 |
-| 长时间挂语音 | 需保持标签页 | 关窗进托盘 |
+| 长时间挂语音 | 需保持标签页 | 可关闭到托盘后台常驻 |
 | 游戏中听语音 | 需切换窗口 | 游戏内成员浮窗 |
-| 开机自动连接 | 不支持 | 支持 |
+| 开机自动启动 | 不支持 | 通过系统登录项开启 |
 | 快捷键闭麦 | 需切回浏览器 | 全局快捷键，游戏内生效 |
+| 屏幕共享 | 浏览器弹窗选择来源 | 原生屏幕录制权限引导 |
 
 ## 下载安装
 
@@ -21,10 +22,11 @@
 |------|------|----------|
 | macOS（Apple Silicon） | `gospeak-desktop-v<VERSION>-darwin-arm64.dmg` | 打开并将 GOSpeak 拖入「应用程序」 |
 | macOS（Intel） | `gospeak-desktop-v<VERSION>-darwin-amd64.dmg` | 同上 |
-| Windows | `gospeak-desktop-v<VERSION>-windows-amd64.exe` | 双击安装 |
-| Linux | `gospeak-desktop-v<VERSION>-linux-amd64.deb` | 双击即装；也可用 `.tar.gz` 便携包 |
+| Windows（x64） | `gospeak-desktop-v<VERSION>-windows-amd64.exe` | 双击安装 |
+| Linux（x64） | `gospeak-desktop-v<VERSION>-linux-amd64.deb` / `.tar.gz` | 双击安装 `.deb`，或解压 `.tar.gz` 便携包 |
+| Linux（ARM64） | `gospeak-desktop-v<VERSION>-linux-arm64.deb` / `.tar.gz` | 同上 |
 
-macOS 提供 Apple Silicon 与 Intel 两个版本，需选择匹配版本。
+macOS 提供 Apple Silicon 与 Intel 两个版本，需选择匹配版本；Linux 同时提供 deb 与便携包，并按 amd64 / arm64 分别发布。
 
 首次打开若被系统拦截，前往「系统设置 → 隐私与安全性」点击「仍要打开」。安装包未签名。
 
@@ -38,18 +40,20 @@ macOS 提供 Apple Silicon 与 Intel 两个版本，需选择匹配版本。
 https://voice.example.com
 ```
 
-点击保存，窗口重载一次，之后所有请求发往该服务器。
+点击保存，窗口重载一次，之后所有请求发往该服务器。也支持通过深链接 `gospeak://invite/d/<邀请码>` 打开并直接跳转到邀请落地页（部署方可在 Web 端复制邀请链接后把域名替换为该 scheme）。
 
 ### 本地代理机制
 
-填写地址后，桌面端在本机 `127.0.0.1` 启动一个代理：
+填写地址后，桌面端在本机 `127.0.0.1` 的 `47000–47099` 端口范围内选择一个可用端口启动本地代理：
 
 ```
-桌面窗口 ──► 127.0.0.1:随机端口（本机代理）
-                    ├─ 前端页面（内置在客户端里）
-                    ├─ /api  ──► 服务器
-                    ├─ /ws   ──► 服务器
-                    └─ /uploads ──► 服务器
+桌面窗口 ──► 127.0.0.1:470xx（本机代理）
+                    ├─ 前端页面（内嵌在客户端中）
+                    ├─ /api/v1   ──► 所配置的服务器
+                    ├─ /ws       ──► 所配置的服务器
+                    ├─ /uploads  ──► 所配置的服务器
+                    ├─ /livekit  ──► 所配置的服务器
+                    └─ /wsworker ──► 仅允许后端下发白名单内的地址
 ```
 
 该机制的作用：
@@ -57,6 +61,9 @@ https://voice.example.com
 - 页面与接口同源，无跨域问题
 - 后端 HttpOnly Cookie 正常使用，登录态与浏览器一致
 - 切换服务器仅修改代理目标，页面无需跳转
+- `/healthz` 暴露端口、上游错误分类与当前路由，供崩溃窗与看门狗探测
+
+网络访问采用**直连优先、按需回退系统代理**：只有请求发出前的 DNS / 拨号 / TLS 握手失败且请求体可重放时，才会用系统代理重试一次；回环与局域网地址始终直连。PAC 不解析，按直连兜底。
 
 服务器地址存储在本地，下次启动自动使用。更换服务器时清除旧站点登录态，避免串号。
 
@@ -76,7 +83,7 @@ https://voice.example.com
 
 游戏内浮窗是一个透明、置顶、不占用任务栏的小窗口，叠加在游戏画面上显示正在说话的成员。
 
-浮窗是无底板的纯文字 HUD：顶部显示房间名与人数，下面每名成员一行，左侧是头像与名字，右侧是麦克风状态；正在发言的成员排在最前并高亮。可在设置里调整 HUD 大小（80%–200%）。
+浮窗是无底板的纯文字 HUD：顶部显示房间名与人数，下面每名成员一行，左侧是头像与名字，右侧是麦克风状态；正在发言的成员排在最前并高亮。可在设置里调整 HUD 大小（80%–200%，或按显示器自动）。
 
 ### 启用
 
@@ -84,14 +91,13 @@ https://voice.example.com
 
 ### 显示时机
 
-两种模式：
+三种模式：
 
 | 模式 | 行为 |
 |------|------|
-| 自动 | 检测到前台为全屏应用且已进入语音频道时显示，任一条件不满足时自动隐藏 |
-| 手动 | 仅在按下快捷键时切换 |
-
-自动模式适用于游戏场景：进入游戏自动显示，退出自动隐藏。
+| 自动 | 已进入语音房间且 GOSpeak 不在前台时显示，切回 GOSpeak 自动隐藏 |
+| 始终 | 只要在语音房间里就持续显示，适合把游戏放在另一块屏幕 |
+| 手动 | 仅通过快捷键或托盘菜单切换显隐 |
 
 ### 快捷键
 
@@ -102,76 +108,78 @@ https://voice.example.com
 
 锁定状态下浮窗不拦截鼠标，游戏内点击不会误触。解锁后可拖动至任意位置。
 
-### 不透明度
+### 不透明度与缩放
 
-可调节，调低则更透明。
+不透明度可调节，调低则更透明；缩放支持自动与 80%–200% 多档。
 
 ### 是否会重复进房
 
 不会。浮窗不连接服务器，也不建立音频会话，显示内容由主窗口推送。开启浮窗不会导致回声或双重加入。
 
-## 托盘与后台
+## 关闭行为、托盘与后台
 
-**关闭窗口不会退出程序**，仅隐藏到托盘。需从托盘菜单点击「退出」才会真正退出。
+关闭窗口时按「设置 → 桌面端 → 关闭行为」处理：
 
-此为设计行为：游戏语音需在后台保持运行。
+| 行为 | 说明 |
+|------|------|
+| 每次询问 | 弹出原生确认框，可选择隐藏到托盘或退出，并支持「不再询问」 |
+| 隐藏到托盘 | 关闭窗口只隐藏到托盘，语音与消息提醒继续在后台运行 |
+| 退出应用 | 关闭窗口即退出进程，断开当前语音房间 |
 
-托盘菜单：
-
-- 打开 GOSpeak
-- 退出
-
-点击 Dock 图标或托盘图标可恢复窗口。
+托盘菜单提供「打开 GOSpeak」与「退出」；点击 Dock 图标或托盘图标可恢复窗口。应用为单实例，重复启动会把参数交给已运行实例后退出。
 
 ## 开机自启
 
-设置 → 桌面端 → 开机自启。开启后登录系统时自动启动并进入托盘。
+设置 → 桌面端会显示当前自启状态，并提供跳转到系统设置的入口（macOS「登录项」、Windows「启动应用」），由系统设置作为唯一开关。开启后登录系统时自动启动。
 
-## 系统通知
+## 系统通知与屏幕录制
 
-房间邀请与私聊提及通过系统原生通知推送，点击可直接跳转，无需浏览器授权。
+- 房间邀请与私聊提及通过系统原生通知推送，点击可直接跳转，无需浏览器授权
+- 首次共享屏幕时系统会要求屏幕录制权限；桌面端提供权限检查与引导弹窗
+- 系统主题切换会同步到应用主题 token
 
 ## 从源码构建
 
-桌面宿主与后端均要求 Go 1.27.4+（MyGo 0.8.3 要求），二者版本要求一致。
+桌面宿主要求 Go 1.27.5+，代码在 monorepo 的 `client/desktop`（位于 `client` 子模块内），桌面宿主与后端版本要求一致。
 
-以下命令在 GOSpeak-Client 仓库根目录执行（`web/` 与 `desktop/` 为同级目录）：
+以下命令在 `client/` 目录执行：
 
 ```bash
+# 安装前端及工作区依赖
 pnpm install
-cd desktop && go mod download && cd ..
 
-# 开发模式：先启动前端，再启动宿主
-pnpm --filter @gospeak/web dev              # 前端在 localhost:3000
-pnpm --filter @gospeak/desktop-app dev      # 宿主指向上述地址
+# 开发模式：两个终端
+# 终端 1：以 desktop 目标启动 Vite（必须，否则桌面能力会被条件编译剔除）
+pnpm --filter @gospeak/web dev:desktop
+# 终端 2：启动宿主（GOSPEAK_DESKTOP_DEV=1 时直连 127.0.0.1:3000，不启本地代理）
+GOSPEAK_DESKTOP_DEV=1 pnpm --filter @gospeak/desktop-app dev
 
-# 打包
-GOSPEAK_TARGET=desktop pnpm --filter @gospeak/web build
-rm -rf desktop/webui/dist && mkdir -p desktop/webui/dist
-cp -R web/dist/. desktop/webui/dist/
+# 打包：mygo.config.ts 会先执行 desktop 目标前端构建，再同步到 desktop/webui/dist
 pnpm --filter @gospeak/desktop-app build
 ```
 
-打包时 `cp` 命令不可省略——前端产物需拷入 `desktop/webui/dist/`，由 Go 的 `go:embed` 打进二进制。
+开发模式必须使用 `dev:desktop` 启动前端：`pnpm --filter @gospeak/web dev` 构建的是 Web 目标，`desktop.tsx` 与原生能力会被条件编译剔除，界面看起来像桌面端但实际全部走浏览器兜底。前端开发地址固定为 `127.0.0.1:3000`（不能使用 `localhost`，避免 IPv6 解析问题）。
+
+打包时 frontend 产物由 `mygo build` 的构建命令自动执行 `GOSPEAK_TARGET=desktop` 构建并拷入 `desktop/webui/dist/`，由 Go `go:embed` 打进二进制；无需手动 `cp`。
 
 ### 新增原生能力
 
-1. 在 GOSpeak-Client 的 [`desktop/`](https://github.com/GOSpeak-org/GOSpeak-Client/tree/release/desktop) 中找到对应的 `*.go`，为已绑定的结构体添加方法（第一个参数为 `context.Context`，通过 `mygo.CallerWindow(ctx)` 获取调用窗口）
-2. 在 `packages/desktop/src/capabilities/` 添加封装：一个接口、一个原生实现、一个浏览器兜底
-3. 运行 `node scripts/check-desktop-commands.mjs` 校验命令名
+1. 在 `client/desktop/` 的对应 `*.go` 文件中为已绑定结构体添加方法（第一个参数为 `context.Context`，通过 `mygo.CallerWindow(ctx)` 获取调用窗口）
+2. 在 `client/packages/desktop/src/capabilities/` 添加封装：一个接口、一个原生实现、一个浏览器兜底
+3. 在 `client/` 下运行 `node scripts/check-desktop-commands.mjs` 校验命令名
 
-第三步不可跳过。命令名错误时 MyGo 仅返回 rejected Promise，多数封装会静默吞掉错误，表现为「功能无反应且不报错」。
+第三步不可跳过。命令名错误时 MyGo 仅返回 rejected Promise，多数封装会静默吞掉错误，表现为「功能无反应且不报错」。绑定方法清单在 `client/desktop/AGENTS.md` 有完整说明。
 
 ## 常见问题
 
 **提示「无法连接到服务器」**
-先确认浏览器能否打开该地址。浏览器可打开而桌面端不能时，通常为证书问题——自签名证书桌面端不认。
+先确认浏览器能否打开该地址。浏览器可打开而桌面端不能时，通常为证书问题——自签名证书桌面端不认；也可能是本机系统代理干扰，桌面端会尝试直连并回退系统代理。
 
 **更换服务器后登录态丢失**
 属正常行为。更换服务器会清除 Cookie，需重新登录，用于防止串号。
 
 **浮窗不显示**
-检查三项：设置中是否启用、显示策略是否为自动、是否已进入语音频道（自动模式要求已连接）。
+检查设置中是否启用、显示策略是否匹配当前场景（自动模式要求已进入语音且 GOSpeak 不在前台）、以及是否被快捷键或托盘切换过。
 
 **浮窗遮挡游戏操作**
 按解锁快捷键后可拖动，或锁定浮窗——锁定状态下鼠标事件穿透。
@@ -185,4 +193,5 @@ xattr -cr /Applications/GOSpeak.app
 ## 下一步
 
 - [界面导览](/guide/tour) — 界面各区域说明
+- [移动客户端](/guide/mobile) — Android 客户端
 - [配置项](/guide/configuration) — 服务端配置

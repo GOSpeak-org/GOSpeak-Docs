@@ -11,10 +11,11 @@
 ```bash
 cd deploy
 ./init.sh --domain voice.example.com
-docker compose -f docker-compose.standard.yml up -d
+cd ..
+docker compose -f deploy/docker-compose.standard.yml up -d
 ```
 
-`./init.sh --domain voice.example.com` 写入域名并将 `edge` 加入 `COMPOSE_PROFILES`（已有 `app,livekit` 时追加为 `app,livekit,edge`）。档位只在全档位版生效，必须显式 `docker compose -f docker-compose.standard.yml up -d`；裸 `docker compose up -d` 会选中精简版（无 Caddy、不读 `COMPOSE_PROFILES`）。
+`./init.sh --domain voice.example.com` 写入域名并将 `edge` 加入 `COMPOSE_PROFILES`（已有 `app,livekit` 时追加为 `app,livekit,edge`）。档位只在全档位版生效，必须显式带 `-f deploy/docker-compose.standard.yml`；裸 `docker compose up -d` 会选中精简版（无 Caddy、不读 `COMPOSE_PROFILES`），或因为当前目录不在 `deploy/` 下直接找不到编排文件。以下命令均在仓库根目录执行。
 
 **不启用 `edge` 的场景**：已有反向代理（Nginx / Traefik / Dokploy / 宝塔），或纯局域网无域名时，**不传 `--domain`**（或手动将 `edge` 从 `COMPOSE_PROFILES` 中移除），反代指向宿主机 `8998`。
 
@@ -98,7 +99,7 @@ webhook:
 | 7882 | UDP | 媒体（主通道） | 必须 |
 | 3478 | UDP | TURN 中继 | 建议开放 |
 
-**全档位（`docker-compose.standard.yml`）下 7880 / 7881 不对公网发布。** 7880 仅绑宿主机回环（`127.0.0.1:7880`），供本机 `pnpm dev` 调试直连；对外信令经应用同源的 `/livekit` 反代进入容器内网，公网不可见。精简版 `docker-compose.yml` 仍以 `7880:7880` / `7881:7881` 对公网发布，生产请勿使用。
+**7880 / 7881 均不需要对公网开放。** 精简版与全档位版共用 `deploy/docker-compose.base.yml`：7880 只绑定宿主机回环（`127.0.0.1:7880`），供后端访问与本机调试；7881 不发布。对外信令经应用同源的 `/livekit` 反代进入容器内网，公网不可见。自行部署 LiveKit 时也应确保 7880 只对应用服务器可达。
 
 **媒体端口未开放时语音必然不通。** 页面可进入、可登录、可见成员但无声音，通常由此导致。
 
@@ -108,7 +109,10 @@ webhook:
 
 单独运行 LiveKit 容器时，**禁止**将 7880 发布到公网。应用与 LiveKit 处于同一 Docker 网络时，应用使用服务名访问：
 
+`deploy/livekit/livekit.yaml` 中 `keys: {}`，且 webhook 依赖 `LIVEKIT_WEBHOOK_API_KEY`（LiveKit 1.13+ 启动必填）；独立运行容器必须通过环境变量注入密钥，且 webhook 地址 `http://gospeak:8998/api/v1/signal/webhook` 要求应用容器名为 `gospeak`（或自行修改 yaml 中地址）：
+
 ```bash
+set -a && . ./deploy/.env && set +a
 docker network create gospeak
 
 docker run -d \
@@ -118,16 +122,18 @@ docker run -d \
   -p 7882:7882 \
   -p 7882:7882/udp \
   -p 3478:3478/udp \
-  -v $(pwd)/livekit.yaml:/etc/livekit.yaml \
-  livekit/livekit-server:v1.13.11 \
+  -e LIVEKIT_KEYS="${LIVEKIT_KEY}: ${LIVEKIT_SECRET}" \
+  -e LIVEKIT_WEBHOOK_API_KEY="${LIVEKIT_KEY}" \
+  -v $(pwd)/deploy/livekit/livekit.yaml:/etc/livekit.yaml \
+  livekit/livekit-server:v1.14.1 \
   --config /etc/livekit.yaml
 ```
 
 此时应用侧 `LIVEKIT_HOST` 填 `ws://livekit:7880`（同一网络内的服务名）。
 
-应用运行在宿主机（`pnpm dev`）时，需增加一行将信令端口绑定到回环：`-p 127.0.0.1:7880:7880`，然后 `LIVEKIT_HOST=ws://localhost:7880`。注意必须使用 `127.0.0.1:` 前缀，**不可**写成 `-p 7880:7880`（将对公网开放）。
+应用运行在宿主机（本地开发）时，需增加一行将信令端口绑定到回环：`-p 127.0.0.1:7880:7880`，然后 `LIVEKIT_HOST=ws://localhost:7880`。注意必须使用 `127.0.0.1:` 前缀，**不可**写成 `-p 7880:7880`（将对公网开放）。
 
-LiveKit 位于另一台机器时，只能将 7880 对外暴露，`LIVEKIT_HOST` 填该机地址；此情况下需自行保证该链路的 TLS（例如置于反代之后），`LIVEKIT_PUBLIC_URL` 也须显式配置。
+LiveKit 位于另一台机器时，`LIVEKIT_HOST` 填该机地址（如 `ws://10.0.0.12:7880`），并只允许应用服务器 IP 访问其 7880（防火墙/安全组白名单）；若经公网访问，应置于 TLS 之后使用 `wss://` 并显式配置 `LIVEKIT_PUBLIC_URL`。
 
 容器内的 `localhost` 指容器自身，跨容器访问须使用服务名或宿主机 IP。
 
@@ -145,7 +151,7 @@ rtc:
   node_ip: 你的公网IP
 ```
 
-修改后执行 `docker compose restart livekit`。
+修改后执行 `docker compose -f deploy/docker-compose.standard.yml restart livekit`。
 
 ## 密钥生成
 
@@ -187,9 +193,9 @@ openssl rand -hex 32
 **LiveKit 已运行但应用无法连接**
 
 ```bash
-docker compose logs livekit
+docker compose -f deploy/docker-compose.standard.yml logs livekit
 # 从应用容器内部探（7880 只绑宿主机回环，容器内用服务名）
-docker compose exec gospeak wget -qO- http://livekit:7880
+docker compose -f deploy/docker-compose.standard.yml exec gospeak wget -qO- http://livekit:7880
 ```
 
 **密钥不一致**
@@ -198,7 +204,7 @@ docker compose exec gospeak wget -qO- http://livekit:7880
 
 ```bash
 grep LIVEKIT_KEY deploy/.env
-docker compose config | grep -E "LIVEKIT_KEYS|LIVEKIT_WEBHOOK_API_KEY"
+docker compose -f deploy/docker-compose.standard.yml config | grep -E "LIVEKIT_KEYS|LIVEKIT_WEBHOOK_API_KEY"
 ```
 
 不一致时重新运行 `./init.sh --force`。
