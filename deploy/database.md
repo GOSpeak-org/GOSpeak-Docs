@@ -12,7 +12,7 @@ GOSpeak 支持四种数据库（SQLite / PostgreSQL / MySQL / Turso libSQL 远�
 | 已有 MySQL 运维体系 | MySQL |
 | 希望免运维、托管远端 SQLite | Turso（libSQL 远程库） |
 
-表结构在四种数据库之间通用，切换时不需要改代码，只需要修改环境变量。Turso 通过 `TURSO_DATABASE_URL` 与 `TURSO_AUTH_TOKEN` 配置（优先级高于 `DB_DSN`）。
+表结构在四种数据库之间通用，切换时不需要改代码，只需要修改环境变量。Turso 使用 SQLite/libSQL 驱动，通过 `TURSO_DATABASE_URL` 与 `TURSO_AUTH_TOKEN` 配置（`TURSO_DATABASE_URL` 优先于 `DB_DSN`，`TURSO_AUTH_TOKEN` 优先于 DSN 里的 authToken；设置后 `DB_TYPE` 仍可保持 `SQLite`）。
 
 ## SQLite
 
@@ -56,7 +56,7 @@ DB_USER=gospeak
 DB_PASSWORD=强密码
 ```
 
-使用 Compose 时，还需要把 `postgres` 加入档位：
+使用全档位 Compose 时，还需要把 `postgres` 加入档位（配置位于 `deploy/.env`，并在仓库根目录用 `-f deploy/docker-compose.standard.yml` 启动）：
 
 ```ini
 COMPOSE_PROFILES=app,livekit,postgres
@@ -106,16 +106,15 @@ CREATE DATABASE gospeak CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 ```bash
 # 1. 停止服务
-docker compose -f docker-compose.standard.yml down
+docker compose -f deploy/docker-compose.standard.yml down
 
-# 2. 导出 SQLite
-sqlite3 db/app.db .dump > backup.sql
+# 2. 导出 SQLite（SQLite 文件在 gospeak-db 卷中）
+sqlite3 /path/to/app.db .dump > backup.sql
 
-# 3. 修改配置
-#    DB_TYPE=PostgreSQL 等
+# 3. 修改 deploy/.env：DB_TYPE=PostgreSQL 等
 
 # 4. 启动服务（GORM 自动建表）
-docker compose -f docker-compose.standard.yml up -d
+docker compose -f deploy/docker-compose.standard.yml up -d
 
 # 5. 手动将数据导入新库
 ```
@@ -125,7 +124,7 @@ docker compose -f docker-compose.standard.yml up -d
 - `pgloader`：专门处理这类迁移的工具，支持 SQLite → PostgreSQL
 - 或者编写脚本读取 SQLite 并写入 PostgreSQL
 
-数据量不大时，最简单的办法是：新库建好之后，重新注册账号、重新建域和频道，不需要的旧消息直接丢弃。
+数据量不大时，最简单的办法是：新库建好之后，重新注册账号、重新建域和房间，不需要的旧消息直接丢弃。
 
 ## 表结构自动迁移
 
@@ -159,13 +158,14 @@ docker run --rm -v gospeak-db:/data -v $(pwd):/backup alpine \
 ### PostgreSQL
 
 ```bash
-docker compose exec -T postgres pg_dump -U gospeak gospeak | gzip > backup-$(date +%F).sql.gz
+docker compose -f deploy/docker-compose.standard.yml exec -T postgres \
+  pg_dump -U gospeak gospeak | gzip > backup-$(date +%F).sql.gz
 ```
 
 恢复：
 
 ```bash
-gunzip -c backup-2026-11-08.sql.gz | docker compose exec -T postgres psql -U gospeak gospeak
+gunzip -c backup-2026-11-08.sql.gz | docker compose -f deploy/docker-compose.standard.yml exec -T postgres psql -U gospeak gospeak
 ```
 
 ## 常见问题
@@ -175,7 +175,7 @@ SQLite 并发写冲突。开启 `DB_WAL=true`，问题仍然存在则更换 Post
 
 **无法连接 PostgreSQL**
 ```bash
-docker compose exec postgres pg_isready -U gospeak
+docker compose -f deploy/docker-compose.standard.yml exec postgres pg_isready -U gospeak
 ```
 不通时查看 postgres 容器日志，原因多为密码不一致或数据库未创建。
 

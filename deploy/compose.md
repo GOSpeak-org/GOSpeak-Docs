@@ -78,7 +78,7 @@ docker compose -f deploy/docker-compose.yml up -d
 `init.sh` 完成以下工作：
 
 1. 生成 `deploy/.env`（已存在时报错，加 `--force` 覆盖）
-2. 随机生成 `JWT_KEY`、`LIVEKIT_KEY`、`LIVEKIT_SECRET`、`STORAGE_ENCRYPT_KEY`
+2. 随机生成 `JWT_KEY`、`LIVEKIT_KEY`、`LIVEKIT_SECRET`、`STORAGE_ENCRYPT_KEY`、`METRICS_TOKEN`
 3. 归一 `livekit/livekit.yaml`：剥离硬编码 `keys` 与 `webhook.api_key`
 4. 校验 `.env` / `livekit.yaml` / `Caddyfile` 的一致性，不一致时直接退出
 
@@ -124,28 +124,30 @@ docker compose -f deploy/docker-compose.yml up -d
 - **单一上游。** `/api`、`/ws`、`/uploads`、`/livekit` 全部由 `gospeak:8998` 提供，反向代理层只需对接这一个地址。
 - **LiveKit 不需要域名或证书。** 浏览器访问 `https://<域名>/livekit`，应用内部转发到 `ws://livekit:7880`，WebSocket 升级由应用处理。
 - **媒体流量不经过应用和反代。** 浏览器与 LiveKit 之间直接建立 WebRTC 连接（以 7882/udp 为主），应用只负责签发令牌。应用因此不会被音频流量拖垮。
-- **全档位下 7880 端口不对公网开放。** 全档位 compose 中该端口只绑定宿主机回环地址（`127.0.0.1:7880`）供本机调试；对外信令走应用同源反代。精简版 `docker-compose.yml` 则以 `7880:7880` 对公网发布。
+- **7880 端口不对公网开放。** 精简版与全档位版共用 `docker-compose.base.yml`，该文件把 7880 只绑定到宿主机回环地址 `127.0.0.1:7880`，供后端访问与本机调试；对外信令走应用同源反代 `/livekit`，7881 不发布。
 
 ## 仅启动依赖服务，应用在本地运行
 
-开发时经常采用这种方式：LiveKit 和数据库运行在 Docker 中，应用通过 `pnpm dev` 运行，便于修改代码：
+开发时可以让 LiveKit 运行在 Docker 中，应用与前端在宿主机上启动，便于修改代码：
 
 ```bash
-COMPOSE_PROFILES=livekit,rustfs docker compose -f deploy/docker-compose.standard.yml up -d
+# 只起 LiveKit（精简入口里 app 与 livekit 的定义共用自 base）
+docker compose -f deploy/docker-compose.yml up -d livekit
 ```
 
-然后回到仓库根目录：
+启动后端与前端（需要两个终端，仓库根目录执行）：
 
 ```bash
-pnpm dev:server
-pnpm dev:web
+# 终端 1：后端（自动向上查找 deploy/.env）
+cd server/server && go run main.go server
+
+# 终端 2：前端 Vite（http://localhost:3000，代理 /api/v1、/ws、/uploads 到 8998）
+cd client && pnpm --filter @gospeak/web dev
 ```
 
-此时应用运行在宿主机上，不在 Docker 网络内，因此 `LIVEKIT_HOST` 需要填写 `ws://localhost:7880`（而不是服务名 `livekit`）。
+此时应用运行在宿主机上，不在 Docker 网络内，因此 `deploy/.env` 中 `LIVEKIT_HOST` 需要填写 `ws://localhost:7880`（而不是服务名 `livekit`）。`LIVEKIT_PUBLIC_URL` 保持留空时，应用按请求 Host 自动推导；本地开发时后端返回 `ws://localhost:8998/livekit`，由后端内置的 `/livekit` 反代转发到宿主机上的 LiveKit。
 
-这种方式能够直接工作，原因是 compose 中 `livekit` 的 7880 端口绑定到了宿主机回环地址（`127.0.0.1:7880`）：**只供本机调试直连，不对公网开放**。生产环境中浏览器不会访问该端口，信令走应用同源的 `/livekit`。
-
-`LIVEKIT_PUBLIC_URL` 保持留空，本地访问 `http://localhost:3000` 时应用会推导出 `ws://localhost:8998/livekit`。
+LiveKit 的 7880 只绑定到宿主机回环地址 `127.0.0.1:7880`：**只供本机调试直连，不对公网开放**。生产环境中浏览器不会访问该端口，信令走应用同源的 `/livekit`。
 
 ## 切换数据库
 
@@ -193,8 +195,11 @@ RustFS 控制台运行在 9001 端口，可用于确认桶是否已创建。
 # 起（以下以全档位版为例，精简版把 -f 换成 deploy/docker-compose.yml）
 docker compose -f deploy/docker-compose.standard.yml up -d
 
-# 改了代码或配置后重建
-docker compose -f deploy/docker-compose.standard.yml up -d --build
+# 改了 .env 或 compose 配置后重建容器
+docker compose -f deploy/docker-compose.standard.yml up -d
+
+# 仅改了配置里的应用环境变量，也可只重建应用
+docker compose -f deploy/docker-compose.standard.yml up -d --force-recreate gospeak
 
 # 看日志（只跟应用）
 docker compose -f deploy/docker-compose.standard.yml logs -f gospeak
@@ -219,14 +224,30 @@ docker compose -f deploy/docker-compose.standard.yml restart gospeak
 
 ## 镜像来源
 
-两个 compose 默认使用官方发布镜像 `ghcr.io/gospeak-org/gospeak:latest`；如需本地构建可在 `.env` 中改用相应配置（下面示例为官方镜像的其他版本 tag）：
+两个 compose 默认使用官方发布镜像 `ghcr.io/gospeak-org/gospeak:latest`，可固定为版本线或精确版本：
 
 ```ini
 GOSPEAK_IMAGE=ghcr.io/gospeak-org/gospeak:1
 GOSPEAK_PULL_POLICY=always
 ```
 
-`always` 是默认值，表示每次 `up -d` 都拉取最新镜像，避免停留在旧版本；`missing` 表示本地不存在镜像时才拉取。
+`always` 是默认值，表示每次 `up -d` 都会尝试拉取镜像，避免停留在旧版本；`missing` 表示本地不存在镜像时才拉取。
+
+**本地构建镜像**（需要仓库根为上下文并初始化 submodule）：
+
+```bash
+git submodule update --init --recursive
+docker build -f deploy/Dockerfile -t gospeak:local .
+```
+
+然后修改 `deploy/.env`：
+
+```ini
+GOSPEAK_IMAGE=gospeak:local
+GOSPEAK_PULL_POLICY=never
+```
+
+再执行 `up -d`。镜像内已包含从 `client/web` 构建并内嵌的前端；compose 本身没有 `build:` 段，`up -d --build` 不会自动本地构建。
 
 **关于 `latest`**：默认的 `ghcr.io/gospeak-org/gospeak:latest` 跟随最近一次发布，
 **包括 `-rc` 预发布**。预发布一经发布就会顶掉 `latest`，因此它不适合作长期默认；
@@ -235,19 +256,13 @@ GOSPEAK_PULL_POLICY=always
 ## 更新版本
 
 ```bash
-cd GOSpeak-Server
-git pull
+git pull --recurse-submodules
+git submodule update --init --recursive
 docker compose -f deploy/docker-compose.standard.yml pull
 docker compose -f deploy/docker-compose.standard.yml up -d
 ```
 
-数据库表结构在启动时自动迁移。升级前进行备份是良好的操作习惯。
-
-## 插件（可选）
-
-插件以子进程运行在应用容器内，不新增任何服务。插件根目录默认 `/app/plugins`，由 `gospeak-plugins` 卷持久化——插件代码、Node.js 运行时版本与插件数据都保存在其中，重建或升级容器不会丢失；**备份数据时请连同该卷一起备份**，也不要用 `down -v` 顺手清理。
-
-镜像已预置插件运行时所需的 `PATH`，**不需要也不应配置任何插件相关环境变量**（`.env` 中没有插件项）；插件端口与一次性凭据由宿主启动插件时自动分配。安全边界（拉取即信任）见 [插件系统](/guide/plugin)，部署细节以 GOSpeak-Server 仓库的 [deploy/DEPLOY.md](https://github.com/GOSpeak-org/GOSpeak-Server/blob/release/deploy/DEPLOY.md) 为准。
+数据库表结构在启动时自动迁移。升级前进行备份是良好的操作习惯。如果使用本地自建镜像，重新执行 `docker build -f deploy/Dockerfile -t gospeak:local .` 后再 `up -d --force-recreate gospeak`。
 
 ## 端口一览
 
@@ -255,13 +270,14 @@ docker compose -f deploy/docker-compose.standard.yml up -d
 |------|------|------|
 | 80 / 443 | caddy（`edge`） | 可选；内置 HTTPS 入口 |
 | 8998 | gospeak | 应用端口（`GOSPEAK_PORT` 可改） |
+| 7880 | livekit | 仅绑定宿主机 `127.0.0.1:7880`，供后端访问与本机调试，不对公网开放 |
 | 7882 tcp/udp | livekit | 媒体，必须对公网开放 |
 | 3478/udp | livekit | TURN 中继 |
 | 5432 | postgres | 可选，不要暴露公网 |
 | 9000 / 9001 | rustfs | 可选，不要暴露公网 |
 | 9090 / 9093 / 3000 / 3100 | observability | 可选，不要暴露公网 |
 
-**全档位下 7880 / 7881 端口不对公网发布。** 全档位 compose 中 7880 只绑定宿主机回环地址（`127.0.0.1:7880`）供本机调试，信令对外走应用同源反代；7881 不再发布。精简版 `docker-compose.yml` 仍以 `7880:7880` / `7881:7881` 对公网发布，生产请勿使用。
+**7880 / 7881 均不需要对公网开放。** 两个入口共用 `docker-compose.base.yml`：7880 只绑定宿主机回环地址 `127.0.0.1:7880`，7881 不发布；信令对外走应用同源反代 `/livekit`。如果自行部署 LiveKit，也请用防火墙阻止公网访问 7880。
 
 ## 常见问题
 

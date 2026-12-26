@@ -5,9 +5,10 @@ import { withBase } from 'vitepress'
 const REPO = 'GOSpeak-org/GOSpeak-Client'
 const RELEASES_URL = `https://github.com/${REPO}/releases`
 const DESKTOP_RELEASES_URL = `${RELEASES_URL}?q=gospeak-desktop-v`
-// 一组件一 Release 后 /releases/latest 指向 server Release，里面没有桌面安装包。
-// 改为拉列表再按 gospeak-desktop-v* 前缀筛选。
-const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=30`
+const MOBILE_RELEASES_URL = `${RELEASES_URL}?q=gospeak-mobile-v`
+// 一组件一 Release 后 /releases/latest 指向 server Release，里面没有客户端安装包。
+// 拉列表后按 gospeak-desktop-v* / gospeak-mobile-v* 前缀分别筛选最新稳定版。
+const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=50`
 
 interface AssetEntry {
   url: string
@@ -20,6 +21,8 @@ interface AssetMap {
   windows?: AssetEntry
   linuxDeb?: AssetEntry
   linuxTar?: AssetEntry
+  linuxArmDeb?: AssetEntry
+  linuxArmTar?: AssetEntry
 }
 
 const tag = ref('')
@@ -27,9 +30,13 @@ const publishedAt = ref('')
 const assets = ref<AssetMap | null>(null)
 const failed = ref(false)
 
+const mobileApk = ref<AssetEntry | null>(null)
+const mobileTag = ref('')
+
 const isMac = ref(false)
 const isWindows = ref(false)
 const isLinux = ref(false)
+const isAndroid = ref(false)
 const macArch = ref<'arm' | 'x86' | null>(null)
 
 function detectPlatform() {
@@ -37,7 +44,8 @@ function detectPlatform() {
   const platform = navigator.platform ?? ''
   isMac.value = /Mac|iPhone|iPad/i.test(ua) || /Mac/i.test(platform)
   isWindows.value = /Win/i.test(ua) || /Win/i.test(platform)
-  isLinux.value = !isMac.value && !isWindows.value && /Linux|X11/i.test(ua)
+  isAndroid.value = /Android/i.test(ua)
+  isLinux.value = !isMac.value && !isWindows.value && !isAndroid.value && /Linux|X11/i.test(ua)
   const uad = (navigator as { userAgentData?: { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> } }).userAgentData
   if (!isMac.value || !uad?.getHighEntropyValues) return
   uad.getHighEntropyValues(['architecture'])
@@ -54,11 +62,11 @@ function formatSize(size?: number) {
   return `${Math.round(size / 1024)} KB`
 }
 
-function button(label: string, ext: string, entry?: AssetEntry) {
+function button(label: string, ext: string, entry?: AssetEntry, fallback = DESKTOP_RELEASES_URL) {
   return {
     label,
     ext,
-    href: entry?.url ?? DESKTOP_RELEASES_URL,
+    href: entry?.url ?? fallback,
     size: formatSize(entry?.size),
     available: Boolean(entry),
   }
@@ -84,12 +92,20 @@ const rows = computed(() => {
     },
     {
       os: 'Linux',
-      subtitle: 'x64 · deb 或便携包',
+      subtitle: 'x64 / ARM64 · deb 或便携包',
       recommended: isLinux.value,
       buttons: [
-        button('deb 包', '.deb', a?.linuxDeb),
-        button('便携包', '.tar.gz', a?.linuxTar),
+        button('x64 · deb', '.deb', a?.linuxDeb),
+        button('x64 · 便携包', '.tar.gz', a?.linuxTar),
+        button('ARM64 · deb', '.deb', a?.linuxArmDeb),
+        button('ARM64 · 便携包', '.tar.gz', a?.linuxArmTar),
       ],
+    },
+    {
+      os: 'Android',
+      subtitle: mobileTag.value ? `最新构建 ${mobileTag.value} · Android 7.0+` : 'Android 7.0+ · 官方 APK',
+      recommended: isAndroid.value,
+      buttons: [button('下载 APK', '.apk', mobileApk.value ?? undefined, MOBILE_RELEASES_URL)],
     },
   ]
 })
@@ -100,6 +116,7 @@ const dateText = computed(() => {
 })
 
 const guideUrl = withBase('/guide/desktop')
+const mobileGuideUrl = withBase('/guide/mobile')
 
 function collectDesktopAssets(release: { assets?: { name?: string; browser_download_url?: string; size?: number }[] }): AssetMap | null {
   const map: AssetMap = {}
@@ -113,8 +130,36 @@ function collectDesktopAssets(release: { assets?: { name?: string; browser_downl
     else if (name.includes('windows-amd64')) map.windows = entry
     else if (name.includes('linux-amd64.deb')) map.linuxDeb = entry
     else if (name.includes('linux-amd64.tar.gz')) map.linuxTar = entry
+    else if (name.includes('linux-arm64.deb')) map.linuxArmDeb = entry
+    else if (name.includes('linux-arm64.tar.gz')) map.linuxArmTar = entry
   }
-  return map.darwinArm || map.darwinIntel || map.windows || map.linuxDeb || map.linuxTar ? map : null
+  return map.darwinArm || map.darwinIntel || map.windows || map.linuxDeb || map.linuxTar || map.linuxArmDeb || map.linuxArmTar
+    ? map
+    : null
+}
+
+function pickMobileRelease(releases: ReleaseSummary[]): ReleaseSummary | null {
+  let best: ReleaseSummary | null = null
+  let bestVer = ''
+  for (const r of releases) {
+    if (r.draft || r.prerelease) continue
+    const name = r.tag_name ?? ''
+    if (!name.startsWith('gospeak-mobile-v')) continue
+    const ver = name.slice('gospeak-mobile-v'.length)
+    if (!best || compareVer(ver, bestVer) > 0) {
+      best = r
+      bestVer = ver
+    }
+  }
+  return best
+}
+
+// 优先正式包（不含 debug），没有时回退该 Release 里的任意 APK（当前发布条目可能是 -debug.apk）。
+function pickAndroidApk(release: ReleaseSummary): AssetEntry | null {
+  const apks = (release.assets ?? []).filter((a) => a.name?.endsWith('.apk') && a.browser_download_url)
+  const stable = apks.find((a) => !a.name?.includes('debug'))
+  const chosen = stable ?? apks[0]
+  return chosen ? { url: chosen.browser_download_url!, size: chosen.size ?? 0 } : null
 }
 
 
@@ -180,6 +225,12 @@ async function fetchLatestRelease() {
     tag.value = release.tag_name ?? ''
     publishedAt.value = release.published_at ?? ''
     assets.value = map
+
+    const mobile = pickMobileRelease(list)
+    if (mobile) {
+      mobileTag.value = mobile.tag_name ?? ''
+      mobileApk.value = pickAndroidApk(mobile)
+    }
   } catch {
     failed.value = true
   } finally {
@@ -245,7 +296,10 @@ onMounted(() => {
         <code>xattr -cr /Applications/GOSpeak.app</code>；Windows 选择「更多信息 → 仍要运行」。
       </li>
       <li>
-        首次启动需填写服务器地址，见<a :href="guideUrl">桌面客户端指南</a>；纯浏览器访问无需下载。
+        首次启动需填写服务器地址，见<a :href="guideUrl">桌面客户端指南</a>与<a :href="mobileGuideUrl">移动客户端指南</a>；纯浏览器访问无需下载。
+      </li>
+      <li>
+        Android 安装包需在系统中允许安装未知来源应用；若某条 Release 仅有 <code>-debug.apk</code>，则为未正式签名的测试包。iOS 暂无发布包。
       </li>
       <li>
         查找历史版本：<a :href="RELEASES_URL" target="_blank" rel="noreferrer">全部 Releases →</a>

@@ -57,11 +57,17 @@ LIVEKIT_SECRET=你的secret
 STORAGE_TYPE=local
 ```
 
+分别启动后端与前端（仓库根目录，需要两个终端；无需 `docker compose up`）：
+
 ```bash
-pnpm dev
+# 终端 1
+cd server/server && go run main.go server
+
+# 终端 2
+cd client && pnpm --filter @gospeak/web dev
 ```
 
-即配置完成，无需 `docker compose up`。
+前端访问 `http://localhost:3000`，后端 8998。LiveKit Cloud 是外部服务，本机无需运行或映射 7882 / 3478 端口。
 
 ## 与自建的差异
 
@@ -81,8 +87,9 @@ pnpm dev
 
 成本控制方式：
 
-- 空房间及时关闭（GOSpeak 不会自动关闭空房间，需前端在最后一人离开时删除房间，或配置定时清理）
-- 不启用视频，音频成本远低于视频
+- 没有人停留的房间不会持续产生音频分钟数，离开语音房间即停止计费
+- 当前客户端仅支持语音与屏幕共享，无摄像头视频，避免视频分钟数带来的高成本
+- 屏幕共享只在需要时开启，长时间共享会按视频轨计费
 - 开发测试用自建、生产用 Cloud，或按需组合
 
 ## 国内访问情况
@@ -97,15 +104,18 @@ LiveKit Cloud 的节点主要在境外。国内用户连接可能出现：
 
 ## 迁移
 
-Cloud 与自建互切只需修改三个环境变量：
+Cloud 与自建互切只需修改环境变量：
 
 ```ini
-LIVEKIT_HOST=...
+# 自建（容器内网）
+LIVEKIT_HOST=ws://livekit:7880
+# 自建同源反代，浏览器侧地址留空自动推导
+LIVEKIT_PUBLIC_URL=
 LIVEKIT_KEY=...
 LIVEKIT_SECRET=...
 ```
 
-重启后生效。已建立的连接会中断，用户重新进入频道即可。
+切到 Cloud 时把 `LIVEKIT_HOST` 与 `LIVEKIT_PUBLIC_URL` 都改为 `wss://<项目>.livekit.cloud`。重启应用后生效（Docker 用 `up -d` 重建），已建立的连接会中断，用户重新进入房间即可。
 
 ## 常见问题
 
